@@ -1,31 +1,33 @@
-import { Space_Grotesk, JetBrains_Mono } from "next/font/google";
+import { Plus_Jakarta_Sans, IBM_Plex_Mono } from "next/font/google";
 import "./globals.css";
 
-const display = Space_Grotesk({
+// Font utama: Plus Jakarta Sans (400–800) — huruf manusiawi, bukan font tech generik.
+const sans = Plus_Jakarta_Sans({
   subsets: ["latin"],
-  weight: ["500", "700"],
-  variable: "--font-display",
+  weight: ["400", "500", "600", "700", "800"],
+  variable: "--font-sans",
 });
 
-const mono = JetBrains_Mono({
+// Mono buat label formulir & angka — rasa formulir cetak/bengkel.
+const mono = IBM_Plex_Mono({
   subsets: ["latin"],
-  weight: ["400", "500"],
+  weight: ["400", "500", "600"],
   variable: "--font-mono",
 });
 
 export const metadata = {
-  title: "Autosetup 🎄 — Blueprint server Discord pakai AI",
-  description: "Deskripsikan server Discord kamu, AI gambar blueprint-nya, bot yang bangun.",
+  title: "Autosetup — Bengkel blueprint server Discord",
+  description: "Ceritakan server Discord kamu, dapat rancangan (blueprint) dari AI, lalu bot yang membangunnya.",
 };
 
 export const viewport = {
-  themeColor: "#071224",
+  themeColor: "#16130f",
 };
 
 export default function RootLayout({ children }) {
   return (
     <html lang="id">
-      <body className={`${display.variable} ${mono.variable}`}>{children}</body>
+      <body className={`${sans.variable} ${mono.variable}`}>{children}</body>
     </html>
   );
 }

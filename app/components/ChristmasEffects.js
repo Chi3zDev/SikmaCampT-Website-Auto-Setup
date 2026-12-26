@@ -11,41 +11,30 @@ import { useEffect, useRef, useState } from "react";
 //    tertiup "angin" dan berkelip warna-warni
 //  - Kembang api: meledak otomatis sesekali, dan setiap klik layar meluncurkan
 //    roket ke titik klik itu
-//  - Salju jatuh yang BENAR-BENAR menumpuk di atas elemen UI (heading, panel,
-//    tombol, input, chip, ...). Tiap elemen punya simulasi heightfield salju
+//  - Salju jatuh yang menumpuk HANYA di permukaan atas (heading + tepi atas
+//    panel). Tiap permukaan punya simulasi heightfield salju
 //    sendiri: ada sudut longsor (avalanche kalau selisih tinggi tetangga
 //    melewati batas), meleleh pelan saat kursor diarahkan/diam di atasnya,
 //    dan ambruk berhamburan jadi partikel salju saat diklik.
-//  - Panel "❄ Salju" di pojok kanan bawah buat mematikan efeknya.
+//  - Tombol "Salju: on/off" di pojok kanan bawah buat mematikan efeknya.
 //
 // Kenapa tidak pakai library snowpile dari npm? Paket itu ada, tapi tidak
 // terawat dan tidak mendukung tumpukan salju per-elemen yang bisa meleleh/
 // diklik. Implementasi canvas + physics sederhana ini justru dibuat supaya
 // perilakunya pas dengan kebutuhan di atas.
 
-const SNOWY_SELECTOR = [
-  "h1",
-  ".eyebrow",
-  ".sub",
-  ".panel",
-  "button:not(.fx-toggle)",
-  "textarea",
-  "input",
-  "select",
-  "summary",
-  ".token-box",
-  ".role-chip",
-  ".section-title",
-  ".cat-name",
-  "label",
-].join(",");
+// Salju hanya menumpuk di permukaan paling atas: heading halaman dan tepi
+// atas panel. Elemen di dalam panel (label, input, tombol, chip) TIDAK
+// diberi tumpukan — versi sebelumnya menaruh salju di semua elemen dan
+// itu terasa mengganggu karena menutupi teks.
+const SNOWY_SELECTOR = ["h1", ".panel"].join(",");
 
-const SPARK_COLORS = ["#ffd166", "#ff8fa3", "#7bf1a8", "#6fd3f5", "#fff1cf", "#ff7b54", "#c3a6ff"];
-const BULB_COLORS = ["#ff5a5a", "#ffd166", "#6fe3ff", "#7bf1a8", "#ff9de2", "#fff1cf"];
+const SPARK_COLORS = ["#f4b942", "#e4572e", "#f2e9d8", "#a3b18a", "#e8a33d", "#fff3d6", "#d93a2b"];
+const BULB_COLORS = ["#e4572e", "#f4b942", "#fff1cf", "#8fb573", "#e8a33d", "#d93a2b"];
 
 const COL_W = 4; // lebar satu kolom simulasi salju (px)
-const MAX_SNOW_H = 15; // tinggi tumpukan maksimum (px)
-const MAX_DIFF = 2.0; // selisih tinggi tetangga maksimum sebelum longsor (sudut tumpukan)
+const MAX_SNOW_H = 8; // tinggi tumpukan maksimum (px)
+const MAX_DIFF = 1.4; // selisih tinggi tetangga maksimum sebelum longsor (sudut tumpukan)
 
 function rand(a, b) {
   return a + Math.random() * (b - a);
@@ -158,7 +147,7 @@ export default function ChristmasEffects() {
       for (const s of stars) {
         const a = 0.25 + 0.55 * (0.5 + 0.5 * Math.sin(time * 0.001 * s.sp + s.ph));
         ctx.globalAlpha = a;
-        ctx.fillStyle = "#dceeff";
+        ctx.fillStyle = "#f2e9d8";
         ctx.beginPath();
         ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
         ctx.fill();
@@ -204,7 +193,7 @@ export default function ChristmasEffects() {
 
     function drawStringLights(time) {
       // Kabel
-      ctx.strokeStyle = "rgba(150,195,220,0.30)";
+      ctx.strokeStyle = "rgba(242,233,216,0.28)";
       ctx.lineWidth = 1.4;
       for (const span of spans) {
         const midX = (span.x0 + span.x1) / 2;
@@ -235,7 +224,7 @@ export default function ChristmasEffects() {
       ctx.globalAlpha = 1;
       ctx.globalCompositeOperation = "source-over";
 
-      ctx.strokeStyle = "rgba(190,215,232,0.55)";
+      ctx.strokeStyle = "rgba(242,233,216,0.5)";
       ctx.lineWidth = 1;
       for (const bulb of bulbs) {
         const sway = Math.sin(time * 0.0016 + bulb.phase) * (1.6 + bulb.drop * 0.28);
@@ -275,9 +264,9 @@ export default function ChristmasEffects() {
       const s = rand(0, 100);
       for (let i = 0; i < cols; i++) {
         h[i] = clamp(
-          3.2 + 2.6 * Math.sin(i * 0.45 + s) + 1.8 * Math.sin(i * 0.13 + s * 2) + rand(-0.6, 0.6),
-          1.1,
-          9
+          2.1 + 1.5 * Math.sin(i * 0.45 + s) + 1.0 * Math.sin(i * 0.13 + s * 2) + rand(-0.4, 0.4),
+          0.7,
+          5.2
         );
       }
       return h;
@@ -392,11 +381,10 @@ export default function ChristmasEffects() {
     }
 
     function ambientAccumulation(dt) {
-      // Elemen yang berada di dalam panel (misal tombol) tidak bisa dicapai
-      // salju yang jatuh dari langit karena panel di atasnya menahan dulu —
-      // jadi semua elemen juga dapat tambahan salju halus secara berkala.
+      // Tambahan salju halus berkala di semua permukaan atas, supaya tumpukan
+      // tetap terisi walau tidak ada flake yang mendarat tepat di situ.
       for (const cap of caps) {
-        cap.acc += dt * 1.1;
+        cap.acc += dt * 0.55;
         while (cap.acc >= 1) {
           cap.acc -= 1;
           const i = Math.floor(Math.random() * cap.cols);
@@ -433,8 +421,8 @@ export default function ChristmasEffects() {
 
       const grad = ctx.createLinearGradient(0, cap.y - MAX_SNOW_H, 0, cap.y + 3);
       grad.addColorStop(0, "#ffffff");
-      grad.addColorStop(0.55, "#eef6fd");
-      grad.addColorStop(1, "rgba(199,224,243,0.95)");
+      grad.addColorStop(0.55, "#f6efe0");
+      grad.addColorStop(1, "rgba(222,208,180,0.95)");
       ctx.fillStyle = grad;
       ctx.fill();
 
@@ -749,7 +737,7 @@ export default function ChristmasEffects() {
         aria-pressed={enabled}
         title={enabled ? "Matikan efek salju & kembang api" : "Nyalakan efek salju & kembang api"}
       >
-        {enabled ? "❄ Salju on" : "🌙 Salju off"}
+        {enabled ? "Salju: on" : "Salju: off"}
       </button>
     </>
   );
