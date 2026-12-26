@@ -649,6 +649,35 @@ export default function ChristmasEffects() {
       ctx.globalAlpha = 1;
     }
 
+    // Serpihan salju yang beterbangan: tetesan lelehan saat salju mencair,
+    // reruntuhan tumpukan yang ambruk, serpihan klik-runtuh, dan puing
+    // manusia salju. Bentuk partikel: { x, y, vx, vy, life, max, r }.
+    function updateChunks(dt) {
+      const drag = Math.exp(-0.035 * dt);
+      for (const c of chunks) {
+        c.vy = Math.min(c.vy + 0.045 * dt, 3.4);
+        c.vx = c.vx * drag + wind.value * 0.008 * dt;
+        c.x += c.vx * dt;
+        c.y += c.vy * dt;
+        c.life -= dt;
+      }
+      chunks = chunks.filter(
+        (c) => c.life > 0 && c.y < H + 8 && c.x > -24 && c.x < W + 24
+      );
+      if (chunks.length > 420) chunks.splice(0, chunks.length - 420);
+    }
+
+    function drawChunks() {
+      ctx.fillStyle = "#ffffff";
+      for (const c of chunks) {
+        ctx.globalAlpha = clamp(c.life / c.max, 0, 1) * 0.95;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
     // ---------------- kembang api ----------------
     // Jenis ledakan (tiap jenis punya fisika partikel & bunyinya sendiri):
     //  - peony: bola klasik mekar merata
@@ -1856,6 +1885,9 @@ export default function ChristmasEffects() {
     // ---------------- loop utama ----------------
 
     function frame(now) {
+      // Jadwalkan frame berikutnya di awal: kalau ada error di tengah frame,
+      // loop animasi tidak ikut mati permanen.
+      raf = requestAnimationFrame(frame);
       const dt = clamp((now - last) / 16.666, 0.1, 3);
       last = now;
 
@@ -1890,8 +1922,6 @@ export default function ChristmasEffects() {
       drawFlakes();
       drawChunks();
       drawWindStreaks();
-
-      raf = requestAnimationFrame(frame);
     }
 
     function resize() {
