@@ -197,8 +197,8 @@ export default function Home() {
       <ChristmasEffects />
       <main className="wrap">
         <div className="head-row">
-          <div className="eyebrow">Autosetup — Bengkel blueprint Discord</div>
-          <div className="stamp">Edisi Natal</div>
+          <div className="eyebrow">AutosetupDiscord - S1kmaCampT</div>
+          <div className="stamp">Merry Christmas</div>
         </div>
         <h1>Ceritakan servermu. Bot kami yang membangunnya.</h1>
         <p className="sub">
@@ -234,8 +234,7 @@ export default function Home() {
           </div>
           <p className="hint" style={{ marginTop: 0 }}>
             Website ini <strong>tidak menyediakan API key</strong>. Generate selalu memakai key
-            milikmu sendiri, jadi kuota dan biaya tercatat di akun provider kamu, bukan di sini.
-            Pilih provider dan modelnya — misalnya ChatGPT (OpenAI) atau Gemini. Key hanya dikirim
+            milikmu sendiri, Pilih provider dan modelnya — misalnya ChatGPT (OpenAI) atau Gemini. Key hanya dikirim
             ke server <strong>saat kamu klik generate</strong>, dipakai sekali buat memanggil
             provider pilihanmu, lalu dibuang: tidak disimpan di server, tidak ikut masuk token,
             dan tidak ditulis ke log.
