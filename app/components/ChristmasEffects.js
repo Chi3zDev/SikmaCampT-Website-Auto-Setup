@@ -366,7 +366,7 @@ export default function ChristmasEffects() {
       // tumpukan salju dari bawah, salju itu harus runtuh ke bawah.
       const blockers = [
         ...document.querySelectorAll(
-          "h1, p, label, .hint, .section-title, .step-title, .foot-note, .eyebrow, .stamp, button, input, select, textarea"
+          "h1, p, label, .hint, .section-title, .step-title, .eyebrow, .stamp, button, input, select, textarea"
         ),
       ]
         .map((el) => {
