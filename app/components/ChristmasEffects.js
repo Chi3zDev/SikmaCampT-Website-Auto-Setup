@@ -2238,7 +2238,7 @@ export default function ChristmasEffects() {
 
     // Bukit salju + hutan pinus + dua pohon natal besar di DASAR HALAMAN.
     // groundY dihitung dari jarak viewport ke dasar dokumen (distToBottom):
-    // saat tepat di dasar halaman groundY = H + 8 (menempel bawah layar);
+    // saat tepat di dasar halaman groundY = H - 10 (seluruh dasar terlihat utuh);
     // makin jauh dari dasar, groundY makin ke bawah layar sampai tak terlihat.
     const FRONT_HILL = { liftA: 5, liftB: 6, phase: 4.1 };
     function hillLineY(x, groundY, liftA, liftB, phase) {
@@ -2250,7 +2250,7 @@ export default function ChristmasEffects() {
       );
     }
     function frontHillDocY(x) {
-      const docBase = (cachedDocHeight || document.documentElement.scrollHeight) + 8;
+      const docBase = (cachedDocHeight || document.documentElement.scrollHeight) - 10;
       return hillLineY(x, docBase, FRONT_HILL.liftA, FRONT_HILL.liftB, FRONT_HILL.phase);
     }
 
@@ -2258,7 +2258,7 @@ export default function ChristmasEffects() {
       const docH = cachedDocHeight || document.documentElement.scrollHeight;
       const distToBottom = docH - window.scrollY - H;
       if (distToBottom > 360 || distToBottom < -120) return;
-      const groundY = H + distToBottom + 8;
+      const groundY = H + distToBottom - 10;
 
       const hillPath = (liftA, liftB, phase) => {
         ctx.beginPath();
@@ -2627,12 +2627,14 @@ export default function ChristmasEffects() {
       drawClouds();
       drawMeteors();
       drawFireworks(now);
-      drawSanta(now);
       drawPageBottomScenery(now);
       drawFallingGifts(now);
       drawStringLights(now);
       for (const cap of caps) drawCap(cap, now);
       drawSnowman(now);
+      // Santa paling depan di antara elemen dunia: salju yang menumpuk di
+      // panel tidak boleh menutupinya saat ia melintas.
+      drawSanta(now);
       drawFlakes();
       drawChunks();
       drawWindStreaks();
