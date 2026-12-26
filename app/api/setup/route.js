@@ -1,6 +1,7 @@
 import { nanoid } from "nanoid";
 import { redis, TOKEN_TTL_SECONDS } from "@/lib/redis";
 import { validateConfig } from "@/lib/prompt";
+import { dedupeStyledName } from "@/lib/textStyle";
 
 export async function POST(req) {
   let body;
@@ -10,7 +11,25 @@ export async function POST(req) {
     return Response.json({ error: "Body tidak valid" }, { status: 400 });
   }
 
-  const config = body?.config;
+  // Config yang masuk ke sini sudah distyle di browser (emoji + pemisah sudah
+  // ditempel). Sebagai pengaman terakhir, buang emoji dobel kalau ada yang
+  // lolos (misal kiriman lama dari cache browser sebelum fix emoji-dobel).
+  const rawConfig = body?.config;
+  const config =
+    rawConfig && typeof rawConfig === "object"
+      ? {
+          ...rawConfig,
+          categories: (rawConfig.categories || []).map((cat) => ({
+            ...cat,
+            name: cat.name ? dedupeStyledName(cat.name) : cat.name,
+            channels: (cat.channels || []).map((ch) => ({
+              ...ch,
+              name: ch?.name ? dedupeStyledName(ch.name) : ch?.name,
+            })),
+          })),
+        }
+      : rawConfig;
+
   const validationError = validateConfig(config);
   if (validationError) {
     return Response.json({ error: validationError }, { status: 400 });

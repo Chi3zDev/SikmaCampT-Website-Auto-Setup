@@ -1,14 +1,15 @@
 :root {
-  --bg: #0a1628;
-  --panel: #10233d;
-  --panel-line: rgba(111, 211, 245, 0.16);
-  --grid-line: rgba(111, 211, 245, 0.07);
-  --cyan: #6fd3f5;
-  --cyan-dim: #4a93ab;
-  --amber: #f5a623;
-  --text: #e8f1f8;
-  --text-muted: #7a93a8;
-  --danger: #e0653f;
+  --bg: #071224;
+  --panel: rgba(13, 32, 56, 0.86);
+  --panel-line: rgba(130, 215, 248, 0.20);
+  --grid-line: rgba(130, 215, 248, 0.045);
+  --cyan: #7fdcff;
+  --cyan-dim: #5da9c4;
+  --ice: #cfeeff;
+  --amber: #ffd166;
+  --text: #eef6fd;
+  --text-muted: #8fb0c7;
+  --danger: #ff8a66;
 }
 
 * {
@@ -22,21 +23,49 @@ body {
 }
 
 body {
+  /* Langit malam Natal: gradasi biru tua sinematik + grid halus versi lama
+     dipertahankan sangat tipis, plus cahaya hangat samar dari bawah. */
   background-color: var(--bg);
   background-image:
+    radial-gradient(ellipse 90% 55% at 78% -5%, rgba(255, 225, 160, 0.07), transparent 60%),
+    radial-gradient(ellipse 70% 50% at 8% 108%, rgba(255, 140, 70, 0.055), transparent 60%),
     linear-gradient(var(--grid-line) 1px, transparent 1px),
-    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px);
-  background-size: 28px 28px;
+    linear-gradient(90deg, var(--grid-line) 1px, transparent 1px),
+    linear-gradient(180deg, #050d1d 0%, #081a33 42%, #060f20 78%, #040a16 100%);
+  background-size: auto, auto, 28px 28px, 28px 28px, auto;
+  background-attachment: fixed;
   color: var(--text);
   font-family: var(--font-display), system-ui, sans-serif;
   min-height: 100vh;
   -webkit-font-smoothing: antialiased;
 }
 
+/* Canvas efek Natal (salju, kembang api, lampu, bulan) — selalu click-through */
+.christmas-canvas {
+  position: fixed;
+  inset: 0;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.fx-toggle {
+  position: fixed;
+  right: 14px;
+  bottom: 14px;
+  z-index: 60;
+  font-size: 12px;
+  padding: 8px 13px;
+  border-radius: 999px;
+  background: rgba(10, 26, 46, 0.78);
+  backdrop-filter: blur(6px);
+  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.35);
+}
+
 .wrap {
   max-width: 620px;
   margin: 0 auto;
-  padding: 64px 20px 80px;
+  /* ruang ekstra di atas buat string lights yang menggantung */
+  padding: 104px 20px 90px;
 }
 
 .eyebrow {
@@ -44,6 +73,7 @@ body {
   font-size: 13px;
   color: var(--cyan-dim);
   letter-spacing: 0.02em;
+  text-shadow: 0 0 14px rgba(127, 220, 255, 0.25);
 }
 
 h1 {
@@ -52,6 +82,7 @@ h1 {
   font-weight: 700;
   margin: 10px 0 8px;
   max-width: 22ch;
+  text-shadow: 0 2px 18px rgba(120, 200, 245, 0.22);
 }
 
 .sub {
@@ -65,9 +96,11 @@ h1 {
 .panel {
   background: var(--panel);
   border: 1px solid var(--panel-line);
-  border-radius: 4px;
+  border-radius: 6px;
   padding: 22px;
   position: relative;
+  backdrop-filter: blur(3px);
+  box-shadow: 0 10px 34px rgba(0, 0, 0, 0.38), inset 0 1px 0 rgba(207, 238, 255, 0.05);
 }
 
 .panel + .panel {
@@ -91,10 +124,11 @@ label {
   margin-bottom: 10px;
 }
 
-textarea {
+textarea,
+input[type="text"],
+input[type="password"] {
   width: 100%;
-  min-height: 110px;
-  background: rgba(0, 0, 0, 0.2);
+  background: rgba(2, 8, 18, 0.45);
   border: 1px solid var(--panel-line);
   border-radius: 3px;
   color: var(--text);
@@ -102,16 +136,41 @@ textarea {
   font-size: 15px;
   line-height: 1.5;
   padding: 12px 14px;
+}
+
+textarea {
+  min-height: 110px;
   resize: vertical;
 }
 
+select {
+  width: 100%;
+  background: rgba(2, 8, 18, 0.45);
+  border: 1px solid var(--panel-line);
+  border-radius: 3px;
+  color: var(--text);
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  padding: 11px 12px;
+  cursor: pointer;
+}
+
+select option {
+  background: #0b1e36;
+  color: var(--text);
+}
+
 textarea:focus,
-button:focus-visible {
+input:focus,
+select:focus,
+button:focus-visible,
+summary:focus-visible {
   outline: 2px solid var(--cyan);
   outline-offset: 2px;
 }
 
-textarea::placeholder {
+textarea::placeholder,
+input::placeholder {
   color: var(--text-muted);
 }
 
@@ -128,24 +187,28 @@ button {
   border-radius: 3px;
   padding: 11px 18px;
   border: 1px solid var(--cyan-dim);
-  background: transparent;
+  background: rgba(10, 26, 46, 0.55);
   color: var(--cyan);
   cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: background 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
 button:hover:not(:disabled) {
   background: var(--cyan);
   color: #071019;
+  box-shadow: 0 0 16px rgba(127, 220, 255, 0.35);
 }
 
 button.primary {
-  background: var(--cyan);
+  background: linear-gradient(180deg, #9be7ff, var(--cyan));
   color: #071019;
+  border-color: rgba(207, 238, 255, 0.6);
+  box-shadow: 0 0 14px rgba(127, 220, 255, 0.22);
 }
 
 button.primary:hover:not(:disabled) {
-  background: #8fe0fb;
+  background: #aee9ff;
+  box-shadow: 0 0 22px rgba(127, 220, 255, 0.45);
 }
 
 button:disabled {
@@ -158,10 +221,15 @@ button.ghost {
   color: var(--text-muted);
 }
 
+button.small {
+  font-size: 12px;
+  padding: 9px 13px;
+}
+
 .error {
   border: 1px solid var(--danger);
-  color: var(--danger);
-  background: rgba(224, 101, 63, 0.08);
+  color: #ffb59d;
+  background: rgba(224, 101, 63, 0.10);
   padding: 12px 14px;
   border-radius: 3px;
   font-size: 14px;
@@ -237,6 +305,7 @@ button.ghost {
   border-radius: 20px;
   padding: 5px 10px 5px 8px;
   margin: 0 8px 8px 0;
+  background: rgba(2, 8, 18, 0.35);
 }
 
 .role-dot {
@@ -269,7 +338,92 @@ button.ghost {
 .hint code {
   font-family: var(--font-mono), monospace;
   color: var(--cyan);
-  background: rgba(111, 211, 245, 0.08);
+  background: rgba(127, 220, 255, 0.08);
   padding: 2px 6px;
   border-radius: 3px;
+}
+
+.hint a,
+.byok a {
+  color: var(--cyan);
+}
+
+/* --- Panel API key sendiri (BYOK) --- */
+
+details.byok {
+  border: 1px solid var(--panel-line);
+  border-radius: 4px;
+  background: rgba(2, 8, 18, 0.30);
+  padding: 12px 16px 16px;
+  margin-bottom: 18px;
+}
+
+details.byok summary {
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  color: var(--cyan);
+  cursor: pointer;
+  list-style-position: inside;
+}
+
+details.byok summary:hover {
+  color: var(--ice);
+}
+
+.byok-body {
+  margin-top: 16px;
+}
+
+.field-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px;
+}
+
+@media (max-width: 560px) {
+  .field-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .wrap {
+    padding-top: 92px;
+  }
+
+  h1 {
+    font-size: 27px;
+  }
+}
+
+.field {
+  margin-bottom: 14px;
+}
+
+.field label {
+  margin-bottom: 6px;
+}
+
+.key-row {
+  display: flex;
+  gap: 10px;
+}
+
+.key-row input {
+  flex: 1;
+  min-width: 0;
+}
+
+.check-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+  line-height: 1.5;
+  margin-top: 4px;
+  cursor: pointer;
+}
+
+.check-row input {
+  margin-top: 3px;
+  accent-color: var(--cyan);
 }
