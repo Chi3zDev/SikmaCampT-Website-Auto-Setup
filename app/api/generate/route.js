@@ -8,22 +8,23 @@ import {
   AIProviderError,
 } from "@/lib/aiProviders";
 
-// Resolve API key yang dipakai untuk satu request:
-//  1. Key milik user sendiri (BYOK) dari body — hanya dipakai request ini.
-//  2. Server key dari env sesuai provider (GEMINI_API_KEY, OPENAI_API_KEY, dst).
-// Key user TIDAK disimpan, tidak di-log, dan tidak diteruskan ke mana pun
-// selain endpoint provider yang dipilih user.
-function resolveApiKey(provider, bodyApiKey) {
-  const userKey = typeof bodyApiKey === "string" ? bodyApiKey.trim() : "";
-  if (userKey) {
-    if (userKey.length > 512) {
-      throw new AIProviderError("API key terlalu panjang (maks 512 karakter)", 400);
-    }
-    return { apiKey: userKey, usingOwnKey: true };
+// Website ini TIDAK menyediakan API key server. Generate selalu memakai
+// API key milik pengguna sendiri (BYOK) yang dikirim lewat body request
+// ini. Key hanya dipakai sekali buat memanggil provider pilihan user,
+// lalu dibuang — tidak disimpan, tidak di-log, dan tidak diteruskan ke
+// mana pun selain endpoint provider tersebut.
+function requireUserApiKey(bodyApiKey, providerLabel) {
+  const key = typeof bodyApiKey === "string" ? bodyApiKey.trim() : "";
+  if (!key) {
+    throw new AIProviderError(
+      `API key wajib diisi. Website ini tidak menyediakan API key — tempel API key ${providerLabel} milikmu sendiri di bagian "API key kamu sendiri".`,
+      400
+    );
   }
-  const serverKey = provider.envKey ? (process.env[provider.envKey] || "").trim() : "";
-  if (serverKey) return { apiKey: serverKey, usingOwnKey: false };
-  return { apiKey: null, usingOwnKey: false };
+  if (key.length > 512) {
+    throw new AIProviderError("API key terlalu panjang (maks 512 karakter)", 400);
+  }
+  return key;
 }
 
 export async function POST(req) {
@@ -44,28 +45,12 @@ export async function POST(req) {
   }
 
   const provider = getAIProvider(body?.provider);
-  const hasOwnProviderChoice = typeof body?.provider === "string" && body.provider !== "";
 
   let apiKey;
-  let usingOwnKey;
   let model;
   try {
-    ({ apiKey, usingOwnKey } = resolveApiKey(provider, body?.apiKey));
+    apiKey = requireUserApiKey(body?.apiKey, provider.label);
     model = resolveModel(provider, body?.model);
-    if (!apiKey) {
-      // Provider custom memang tidak punya server key; provider lain berarti
-      // env-nya belum diset pemilik website.
-      return Response.json(
-        {
-          error: provider.custom
-            ? "Isi API key kamu dulu di bagian \"API key sendiri\" (provider custom tidak punya key server)."
-            : !hasOwnProviderChoice
-              ? `Tidak ada API key yang tersedia. Isi API key ${provider.label} kamu sendiri di website, atau set ${provider.envKey} di server.`
-              : `Server tidak punya ${provider.envKey} untuk ${provider.label}, dan kamu belum mengisi API key sendiri. Isi key kamu di bagian "API key sendiri" atau pilih provider lain.`,
-        },
-        { status: 400 }
-      );
-    }
   } catch (err) {
     if (err instanceof AIProviderError) {
       return Response.json({ error: err.message }, { status: err.status });
@@ -109,7 +94,7 @@ export async function POST(req) {
       provider: provider.id,
       providerLabel: provider.label,
       model,
-      usingOwnKey,
+      usingOwnKey: true,
     });
   } catch (err) {
     if (err instanceof AIProviderError) {
