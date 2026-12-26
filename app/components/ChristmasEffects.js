@@ -56,6 +56,52 @@ function pick(arr) {
   return arr[Math.floor(Math.random() * arr.length)];
 }
 
+// --- File suara asli (bukan sintetis), dimuat malas dari /public/sfx ---
+// Lonceng: "Sleigh bells jingling, then fading" oleh GowlerMusic, CC BY 4.0
+//   https://freesound.org/people/GowlerMusic/sounds/265458
+// Tawa: "Santa's deep ho ho ho" oleh Orange Free Sounds, domain publik
+//   https://orangefreesounds.com/ho-ho-ho/
+// Diperoleh lewat repo soundboard mayerwin/christmas-soundboard (sumber orisinal & lisensi per file ada di CREDITS.md repo tersebut).
+const sfxAudioFiles = { bells: null, laugh: null };
+function getSfxFile(kind) {
+  if (typeof window === "undefined" || typeof window.Audio !== "function") return null;
+  if (!sfxAudioFiles[kind]) {
+    try {
+      const a = new window.Audio(
+        kind === "bells" ? "/sfx/sleigh-bells.mp3" : "/sfx/santa-ho-ho-ho.mp3"
+      );
+      a.preload = "auto";
+      sfxAudioFiles[kind] = a;
+    } catch {
+      return null;
+    }
+  }
+  return sfxAudioFiles[kind];
+}
+function playSfxFile(kind, volume) {
+  const a = getSfxFile(kind);
+  if (!a) return false;
+  try {
+    a.volume = clamp(volume, 0, 1);
+    a.currentTime = 0;
+    const pr = a.play();
+    if (pr && typeof pr.catch === "function") pr.catch(() => {});
+    return true;
+  } catch {
+    return false;
+  }
+}
+function stopSfxFile(kind) {
+  const a = sfxAudioFiles[kind];
+  if (!a) return;
+  try {
+    a.pause();
+    a.currentTime = 0;
+  } catch {
+    // abaikan
+  }
+}
+
 export default function ChristmasEffects() {
   const canvasRef = useRef(null);
   const [enabled, setEnabled] = useState(true);
@@ -320,7 +366,7 @@ export default function ChristmasEffects() {
       // tumpukan salju dari bawah, salju itu harus runtuh ke bawah.
       const blockers = [
         ...document.querySelectorAll(
-          "h1, p, label, .hint, .section-title, .step-title, .foot-note, .eyebrow, .stamp, button, input, select, textarea"
+          "h1, p, label, .hint, .section-title, .step-title, .eyebrow, .stamp, button, input, select, textarea"
         ),
       ]
         .map((el) => {
@@ -379,7 +425,14 @@ export default function ChristmasEffects() {
         });
       });
       caps = next;
-      if (snowman && !caps.includes(snowman.cap)) snowman = null;
+      // Manusia salju dipertahankan saat salju dikumpulkan ulang (mis. setelah
+      // scroll/resize): kaitkan kembali ke objek cap baru milik elemen yang sama
+      // supaya animasi bentuknya tidak terulang dari awal setiap kali scroll.
+      if (snowman) {
+        const rebound = next.find((c) => c.el === snowman.cap.el);
+        if (rebound) snowman.cap = rebound;
+        else snowman = null;
+      }
     }
 
     function queueRefresh() {
@@ -668,8 +721,8 @@ export default function ChristmasEffects() {
     }
 
     function drawChunks() {
-      ctx.fillStyle = "#ffffff";
       for (const c of chunks) {
+        ctx.fillStyle = c.color || "#ffffff";
         ctx.globalAlpha = clamp(c.life / c.max, 0, 1) * 0.95;
         ctx.beginPath();
         ctx.arc(c.x, c.y, c.r, 0, Math.PI * 2);
@@ -1020,6 +1073,18 @@ export default function ChristmasEffects() {
       }
     }
 
+    // Cadangan tawa sintetis "ho ho ho" bila file rekaman gagal dimuat:
+    // tiga suku kata sawtooth berfrekuensi menurun.
+    function synthSantaLaugh(intensity = 1) {
+      if (!audioReady()) return;
+      const base = rand(105, 125);
+      for (let i = 0; i < 3; i++) {
+        const f = base * (1 - i * 0.12);
+        tone({ freq: f, endFreq: f * 0.72, dur: 0.22, gain: 0.3 * intensity, type: "sawtooth", when: i * 0.26 });
+        tone({ freq: f / 2, endFreq: f * 0.36, dur: 0.22, gain: 0.18 * intensity, type: "triangle", when: i * 0.26 });
+      }
+    }
+
     // ---------------- Santa & rusa terbang ----------------
 
     const santa = {
@@ -1031,7 +1096,30 @@ export default function ChristmasEffects() {
       dir: 1,
       speed: 100,
       nextBell: 0,
+      alt: 130,
+      dropAt: 0.5,
+      dropped: false,
+      laughAt: 0.35,
+      laughed: false,
+      bellsFile: false,
     };
+
+    // Posisi kereta Santa di layar untuk satu frame (dipakai updateSanta &
+    // drawSanta): x membujur mengikuti t (0..1), y bergelombang halus,
+    // pitch miring mengikuti tanjakan/penurunan lintasan.
+    function santaPos(now) {
+      const t = santa.t || 0;
+      const scale = clamp(W / 1150, 0.55, 1.05);
+      const travel = W + 560;
+      const x = santa.dir === 1 ? -280 + t * travel : W + 280 - t * travel;
+      const y =
+        santa.alt -
+        Math.sin(t * Math.PI) * 34 +
+        Math.sin(now * 0.0016) * 6 +
+        Math.sin(now * 0.0043) * 2;
+      const pitch = -Math.cos(t * Math.PI) * 0.055 + Math.cos(now * 0.0016) * 0.03;
+      return { x, y, scale, t, pitch };
+    }
 
     function updateSanta(now) {
       if (santa.state === "idle") {
@@ -1042,6 +1130,13 @@ export default function ChristmasEffects() {
           santa.speed = clamp(W * 0.13, 70, 120);
           santa.dur = ((W + 560) / santa.speed) * 1000;
           santa.nextBell = 0;
+          santa.alt = rand(92, Math.min(205, Math.max(120, H * 0.24)));
+          santa.dropAt = rand(0.3, 0.72);
+          santa.dropped = false;
+          santa.laughAt = rand(0.16, 0.5);
+          santa.laughed = false;
+          // Lonceng rekaman asli berbunyi selama lintas; volumenya mengikuti posisi.
+          santa.bellsFile = sfxRef.current && playSfxFile("bells", 0.12);
         }
         return;
       }
@@ -1049,18 +1144,61 @@ export default function ChristmasEffects() {
       if (t >= 1) {
         santa.state = "idle";
         santa.nextAt = now + rand(24000, 50000);
+        santa.bellsFile = false;
+        stopSfxFile("bells");
         return;
       }
       santa.t = t;
-      if (audioReady() && now >= santa.nextBell) {
-        // Lonceng makin keras di tengah layar, mengecil di ujung; pan mengikuti arah.
+
+      // Jejak bubuk emas ajaib berjatuhan di belakang kereta
+      const p = santaPos(now);
+      if (p.x > -80 && p.x < W + 80 && Math.random() < 0.55) {
+        chunks.push({
+          x: p.x - santa.dir * 64 * p.scale + rand(-6, 6),
+          y: p.y + rand(0, 14) * p.scale,
+          vx: rand(-0.4, 0.1) - santa.dir * 0.7,
+          vy: rand(-0.5, 0.2),
+          life: rand(30, 62),
+          max: 62,
+          r: rand(0.9, 2.1),
+          color: Math.random() < 0.7 ? "#f4b942" : "#fff3d6",
+        });
+      }
+
+      // Sekali per lintas: tawa "ho ho ho", lalu menjatuhkan kado berparasut
+      if (!santa.laughed && t >= santa.laughAt) {
+        santa.laughed = true;
+        const loud = 0.35 + 0.65 * Math.sin(t * Math.PI);
+        const played = sfxRef.current && playSfxFile("laugh", clamp(loud, 0, 1));
+        if (!played) synthSantaLaugh(loud);
+      }
+      if (!santa.dropped && t >= santa.dropAt) {
+        santa.dropped = true;
+        spawnFallingGift(p.x - santa.dir * 6 * p.scale, p.y + 14 * p.scale);
+      }
+
+      if (now >= santa.nextBell) {
         const pan = santa.dir === 1 ? t * 2 - 1 : 1 - t * 2;
         const loud = 0.35 + 0.65 * Math.sin(t * Math.PI);
-        bellStrike(pan, loud);
-        if (Math.random() < 0.4) {
-          setTimeout(() => bellStrike(pan, loud * 0.8), 90);
+        if (santa.bellsFile) {
+          if (!sfxRef.current) {
+            stopSfxFile("bells");
+            santa.bellsFile = false;
+          } else {
+            const a = sfxAudioFiles.bells;
+            if (a) a.volume = clamp(loud * 0.9, 0, 1);
+            santa.nextBell = now + 180;
+          }
+        } else if (audioReady()) {
+          // Lonceng sintetis (cadangan): makin keras di tengah layar; pan mengikuti arah.
+          bellStrike(pan, loud);
+          if (Math.random() < 0.4) {
+            setTimeout(() => bellStrike(pan, loud * 0.8), 90);
+          }
+          santa.nextBell = now + rand(130, 300);
+        } else {
+          santa.nextBell = now + 200;
         }
-        santa.nextBell = now + rand(130, 300);
       }
     }
 
@@ -1069,222 +1207,509 @@ export default function ChristmasEffects() {
       ctx.translate(x, y);
       ctx.scale(s, s);
       const body = tint;
-      const dark = "#33261a";
+      const dark = "#2e2013";
+      const legCol = "#3d2c1c";
       ctx.lineCap = "round";
-      // Kaki (digambar sebelum badan): depan & belakang bergantian saat gallop
-      ctx.strokeStyle = dark;
-      ctx.lineWidth = 4.5;
+      ctx.lineJoin = "round";
+
+      // Kaki dua ruas (jauh dulu, lalu dekat): sepasang depan & belakang
+      // bergerak berlawanan sefase gallop; lutut menekuk dua arah.
       const legs = [
-        [-16, gallop * 7, 0],
-        [-9, -gallop * 6, 2.2],
-        [12, -gallop * 7, 0.9],
-        [19, gallop * 6, 3],
+        [-17, Math.PI, true],
+        [12, 0, true],
+        [-11, Math.PI + 0.45, false],
+        [18, 0.45, false],
       ];
-      for (const [lx, swing, ph] of legs) {
-        const sw = Math.sin(gallop * 2 + ph) * 8;
+      for (const [hx, off, far] of legs) {
+        const ph = gallop * 2 + phase + off;
+        const swing = Math.sin(ph) * 8.5;
+        const lift = Math.max(0, Math.sin(ph + 0.9)) * 2.5;
+        const kneeX = hx + swing * 0.42 + (hx < 0 ? 2.5 : -2);
+        const kneeY = 14 - lift * 0.4;
+        const hoofX = hx + swing;
+        const hoofY = 23 - lift;
+        ctx.strokeStyle = far ? dark : legCol;
+        ctx.lineWidth = far ? 3.6 : 4.4;
         ctx.beginPath();
-        ctx.moveTo(lx, 6);
-        ctx.lineTo(lx + sw * 0.5, 15);
-        ctx.lineTo(lx + sw, 23);
+        ctx.moveTo(hx, 5);
+        ctx.lineTo(kneeX, kneeY);
+        ctx.lineTo(hoofX, hoofY);
         ctx.stroke();
+        ctx.fillStyle = dark;
+        ctx.beginPath();
+        ctx.arc(hoofX, hoofY, 1.8, 0, Math.PI * 2);
+        ctx.fill();
       }
-      // Badan
+
+      // Badan + bayangan perut + kilau punggung
       ctx.fillStyle = body;
       ctx.beginPath();
       ctx.ellipse(0, 0, 26, 11, 0, 0, Math.PI * 2);
       ctx.fill();
-      // Ekor berayun
+      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      ctx.beginPath();
+      ctx.ellipse(0, 3.5, 22, 7, 0, 0, Math.PI);
+      ctx.fill();
+      ctx.strokeStyle = "rgba(255,255,255,0.13)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.ellipse(0, -1, 24, 9.5, 0, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+
+      // Ekor berkibar dua helai
+      const wag = Math.sin(gallop * 2 + phase) * 3;
       ctx.strokeStyle = body;
-      ctx.lineWidth = 4;
+      ctx.lineWidth = 3.6;
       ctx.beginPath();
       ctx.moveTo(-24, -3);
-      ctx.lineTo(-32, -10 + Math.sin(gallop * 2 + phase) * 3);
+      ctx.quadraticCurveTo(-31, -6 + wag, -35, -2 + wag);
+      ctx.moveTo(-24, -1);
+      ctx.quadraticCurveTo(-30, 1 + wag * 0.6, -33, 4 + wag * 0.8);
       ctx.stroke();
-      // Leher & kepala
+
+      // Leher + surai gelap di belakangnya, kepala & telinga ikut headBob gallop
+      const headBob = Math.sin(gallop * 2 + phase + 0.6) * 1.2;
       ctx.fillStyle = body;
       ctx.beginPath();
-      ctx.moveTo(16, -4);
-      ctx.lineTo(30, -18);
-      ctx.lineTo(38, -14);
-      ctx.lineTo(26, 3);
+      ctx.moveTo(15, -4);
+      ctx.lineTo(29, -19 + headBob);
+      ctx.lineTo(39, -13 + headBob);
+      ctx.lineTo(26, 4);
       ctx.closePath();
       ctx.fill();
+      ctx.fillStyle = "rgba(0,0,0,0.22)";
       ctx.beginPath();
-      ctx.ellipse(37, -17, 10, 6, -0.35, 0, Math.PI * 2);
+      ctx.moveTo(15, -4);
+      ctx.lineTo(29, -19 + headBob);
+      ctx.lineTo(33, -15 + headBob);
+      ctx.lineTo(21, 1);
+      ctx.closePath();
       ctx.fill();
-      // Tanduk krem bercabang
-      ctx.strokeStyle = "#e8dcc0";
-      ctx.lineWidth = 2.2;
+      ctx.fillStyle = body;
       ctx.beginPath();
-      ctx.moveTo(33, -21);
-      ctx.lineTo(28, -32);
-      ctx.moveTo(30, -27);
-      ctx.lineTo(23, -30);
-      ctx.moveTo(36, -22);
-      ctx.lineTo(36, -34);
-      ctx.moveTo(36, -29);
-      ctx.lineTo(42, -31);
-      ctx.stroke();
-      // Mata & hidung (rusa pemimpin berhidung merah)
-      ctx.fillStyle = "#f2e9d8";
-      ctx.beginPath();
-      ctx.arc(39, -19, 1.4, 0, Math.PI * 2);
+      ctx.ellipse(38, -17 + headBob, 10, 6, -0.35, 0, Math.PI * 2);
       ctx.fill();
+      // Moncong lebih terang + lubang hidung
+      ctx.fillStyle = "rgba(242,233,216,0.35)";
+      ctx.beginPath();
+      ctx.ellipse(44, -14 + headBob, 6, 4, -0.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = dark;
+      ctx.beginPath();
+      ctx.arc(47.5, -13.5 + headBob, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      // Telinga
+      ctx.fillStyle = body;
+      ctx.beginPath();
+      ctx.ellipse(31, -20 + headBob, 4.5, 2, -0.7, 0, Math.PI * 2);
+      ctx.fill();
+      // Mata dengan kilau
+      ctx.fillStyle = dark;
+      ctx.beginPath();
+      ctx.arc(39, -19 + headBob, 1.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,0.85)";
+      ctx.beginPath();
+      ctx.arc(39.5, -19.6 + headBob, 0.55, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Tanduk bercabang: yang jauh lebih gelap di belakang kepala, lalu yang dekat
+      const antler = (col, ox, oy) => {
+        ctx.strokeStyle = col;
+        ctx.lineWidth = 2.2;
+        ctx.beginPath();
+        ctx.moveTo(34 + ox, -22 + oy + headBob);
+        ctx.quadraticCurveTo(28 + ox, -31 + oy + headBob, 21 + ox, -36 + oy + headBob);
+        ctx.moveTo(30 + ox, -27 + oy + headBob);
+        ctx.lineTo(24 + ox, -33 + oy + headBob);
+        ctx.moveTo(25 + ox, -33 + oy + headBob);
+        ctx.lineTo(20 + ox, -34 + oy + headBob);
+        ctx.moveTo(37 + ox, -23 + oy + headBob);
+        ctx.lineTo(38 + ox, -33 + oy + headBob);
+        ctx.moveTo(38 + ox, -30 + oy + headBob);
+        ctx.lineTo(44 + ox, -33 + oy + headBob);
+        ctx.stroke();
+      };
+      antler("#cbb894", -5, 2);
+      antler("#eadfc4", 0, 0);
+
+      // Hidung rusa pemimpin merah menyala lembut
       if (isLead) {
+        const glow = ctx.createRadialGradient(50, -13 + headBob, 0, 50, -13 + headBob, 8);
+        glow.addColorStop(0, "rgba(217,58,43,0.55)");
+        glow.addColorStop(1, "rgba(217,58,43,0)");
+        ctx.fillStyle = glow;
+        ctx.beginPath();
+        ctx.arc(50, -13 + headBob, 8, 0, Math.PI * 2);
+        ctx.fill();
         ctx.fillStyle = "#d93a2b";
         ctx.beginPath();
-        ctx.arc(46, -15, 2.4, 0, Math.PI * 2);
+        ctx.arc(50, -13 + headBob, 2.6, 0, Math.PI * 2);
         ctx.fill();
       }
-      // Kalung lonceng emas
-      ctx.fillStyle = "#b03a2a";
-      ctx.fillRect(27, -11, 5, 8);
+
+      // Tali dada + kalung lonceng emas
+      ctx.save();
+      ctx.translate(16, -2);
+      ctx.rotate(0.5);
+      ctx.fillStyle = "#6e2a20";
+      ctx.fillRect(-2, -8, 4, 16);
+      ctx.restore();
+      ctx.fillStyle = "#8c3226";
+      ctx.fillRect(26, -11, 5, 8);
       ctx.fillStyle = "#f4b942";
       ctx.beginPath();
-      ctx.arc(29.5, -2, 2.2, 0, Math.PI * 2);
+      ctx.arc(28.5, -1, 2.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = "#8a5a1d";
+      ctx.lineWidth = 0.8;
+      ctx.beginPath();
+      ctx.moveTo(26.4, -0.4);
+      ctx.lineTo(30.6, -0.4);
+      ctx.stroke();
       ctx.restore();
     }
 
     function drawSanta(now) {
       if (santa.state !== "fly") return;
-      const t = santa.t || 0;
-      const scale = clamp(W / 1150, 0.55, 1.05);
-      const travel = W + 560;
-      const x = santa.dir === 1 ? -280 + t * travel : W + 280 - t * travel;
-      const y = 128 - Math.sin(t * Math.PI) * 30 + Math.sin(now * 0.0022) * 5;
+      const p = santaPos(now);
+      const { x, y, scale, pitch } = p;
       const gallop = Math.sin(now * 0.011);
+      const bob = Math.sin(now * 0.011) * 1.5;
 
       ctx.save();
       ctx.translate(x, y);
+      ctx.rotate(pitch * santa.dir);
       ctx.scale(santa.dir * scale, scale);
 
-      // Tali kekang dari tangan Santa ke rusa terdepan
-      ctx.strokeStyle = "rgba(232,220,192,0.75)";
+      // Tali kekang melandai dari tangan Santa ke rusa terdepan (kendur berayun)
+      const sag = Math.sin(now * 0.007) * 3;
+      ctx.strokeStyle = "rgba(232,220,192,0.8)";
       ctx.lineWidth = 1.6;
       ctx.beginPath();
-      ctx.moveTo(14, -24);
-      ctx.quadraticCurveTo(70, -30, 128, -38);
+      ctx.moveTo(17, -27);
+      ctx.quadraticCurveTo(68, -24 + sag, 120, -19);
       ctx.stroke();
       ctx.beginPath();
-      ctx.moveTo(14, -22);
-      ctx.quadraticCurveTo(64, -20, 118, -26);
+      ctx.moveTo(17, -26);
+      ctx.quadraticCurveTo(62, -16 + sag, 112, -9);
       ctx.stroke();
 
-      // Tiga rusa: jauh lebih kecil & gelap, pemimpin paling besar di depan
-      drawReindeer(212, -26, 0.72, 1.4, gallop * 0.9 + 1.2, false, "#3d2c1e");
-      drawReindeer(142, -12, 0.85, 0.6, gallop + 0.6, false, "#463322");
-      drawReindeer(72, 0, 1, 0, gallop, true, "#513b28");
+      // Tiga rusa: pemimpin paling besar di depan, dua lainnya makin kecil & jauh
+      drawReindeer(218, -30 + bob * 0.7, 0.72, 1.4, gallop * 0.9 + 1.2, false, "#3b2a1c");
+      drawReindeer(150, -16 + bob, 0.85, 0.6, gallop + 0.6, false, "#483322");
+      drawReindeer(78, -2, 1, 0, gallop, true, "#58402c");
 
-      // Lingkungan grafis
       ctx.lineCap = "round";
-      // Karung mainan di belakang Santa
+      ctx.lineJoin = "round";
+
+      // Lengan jauh melambai ke penonton (di belakang badan)
+      ctx.save();
+      ctx.translate(-4, -35);
+      ctx.rotate(-0.85 + Math.sin(now * 0.0055) * 0.38);
+      ctx.strokeStyle = "#a93226";
+      ctx.lineWidth = 5.5;
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.lineTo(10, -3);
+      ctx.lineTo(15, -10);
+      ctx.stroke();
+      ctx.fillStyle = "#f7f2e7";
+      ctx.beginPath();
+      ctx.arc(15.5, -11, 3.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+
+      // Karung mainan tambatan di belakang Santa, mainan mengintip dari mulutnya
       ctx.fillStyle = "#7a5a38";
       ctx.beginPath();
-      ctx.ellipse(-40, -16, 20, 15, -0.3, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.beginPath();
-      ctx.ellipse(-30, -27, 9, 7, 0.4, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.fillStyle = "#a83a2c";
-      ctx.beginPath();
-      ctx.ellipse(-46, -26, 7, 6, 0, 0, Math.PI * 2);
-      ctx.fill();
-
-      // Badan kereta luncur merah dengan ujung depan melengkung
-      ctx.fillStyle = "#b03a2a";
-      ctx.beginPath();
-      ctx.moveTo(-62, -8);
-      ctx.quadraticCurveTo(-10, 10, 36, 2);
-      ctx.quadraticCurveTo(56, -2, 52, -20);
-      ctx.lineTo(40, -18);
-      ctx.quadraticCurveTo(42, -6, 26, -4);
-      ctx.lineTo(-52, -18);
+      ctx.moveTo(-52, -34);
+      ctx.quadraticCurveTo(-64, -26, -60, -14);
+      ctx.quadraticCurveTo(-56, -4, -44, -5);
+      ctx.quadraticCurveTo(-32, -6, -33, -18);
+      ctx.quadraticCurveTo(-40, -30, -52, -34);
       ctx.closePath();
       ctx.fill();
-      // Trim krem di tepian
-      ctx.strokeStyle = "#f2e9d8";
-      ctx.lineWidth = 2.4;
+      ctx.strokeStyle = "#5e4426";
+      ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.moveTo(-62, -8);
-      ctx.quadraticCurveTo(-10, 10, 36, 2);
+      ctx.moveTo(-40, -30);
+      ctx.quadraticCurveTo(-46, -36, -52, -33);
       ctx.stroke();
-      // Alas luncur
+      ctx.fillStyle = "#e8a33d";
+      ctx.beginPath();
+      ctx.arc(-56, -32, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#f2e9d8";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-59.5, -34);
+      ctx.quadraticCurveTo(-56, -31, -52.5, -34);
+      ctx.stroke();
+      ctx.fillStyle = "#9c6b4a";
+      ctx.beginPath();
+      ctx.arc(-44, -34, 3.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-48.5, -37, 2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.beginPath();
+      ctx.arc(-39.5, -37, 2, 0, Math.PI * 2);
+      ctx.fill();
+
+      // Kereta luncur: alas berujung melengkung ke depan + penyangga badan
       ctx.strokeStyle = "#2b2118";
       ctx.lineWidth = 3;
       ctx.beginPath();
-      ctx.moveTo(-58, 8);
-      ctx.quadraticCurveTo(0, 18, 44, 8);
-      ctx.quadraticCurveTo(56, 4, 54, -6);
+      ctx.moveTo(-60, 10);
+      ctx.quadraticCurveTo(0, 19, 42, 11);
+      ctx.quadraticCurveTo(57, 7, 55, -5);
+      ctx.quadraticCurveTo(54, -11, 48, -12);
+      ctx.stroke();
+      ctx.strokeStyle = "#8a5a1d";
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.moveTo(-56, 13.5);
+      ctx.quadraticCurveTo(0, 21.5, 40, 13.5);
+      ctx.stroke();
+      ctx.strokeStyle = "#5e3324";
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(-34, 0);
+      ctx.lineTo(-38, 12);
+      ctx.moveTo(22, 1);
+      ctx.lineTo(26, 12);
       ctx.stroke();
 
-      // Santa duduk: tubuh merah, kepala + janggut putih, topi
-      ctx.fillStyle = "#c0392b";
+      // Badan kereta merah dengan sandaran tinggi di belakang
+      ctx.fillStyle = "#b03a2a";
       ctx.beginPath();
-      ctx.moveTo(-26, -12);
-      ctx.quadraticCurveTo(-30, -36, -10, -40);
-      ctx.quadraticCurveTo(8, -38, 6, -18);
-      ctx.quadraticCurveTo(4, -8, -8, -8);
+      ctx.moveTo(-64, -30);
+      ctx.quadraticCurveTo(-67, -12, -62, 0);
+      ctx.quadraticCurveTo(-40, 7, 4, 5);
+      ctx.quadraticCurveTo(34, 4, 44, -4);
+      ctx.quadraticCurveTo(52, -12, 46, -20);
+      ctx.quadraticCurveTo(38, -12, 26, -10);
+      ctx.lineTo(-44, -16);
+      ctx.quadraticCurveTo(-58, -18, -60, -28);
       ctx.closePath();
       ctx.fill();
-      // Sabuk
+      ctx.fillStyle = "rgba(0,0,0,0.16)";
+      ctx.beginPath();
+      ctx.moveTo(-62, -2);
+      ctx.quadraticCurveTo(-40, 7, 4, 5);
+      ctx.quadraticCurveTo(34, 4, 44, -4);
+      ctx.lineTo(40, -1);
+      ctx.quadraticCurveTo(0, 3, -58, -4);
+      ctx.closePath();
+      ctx.fill();
+      // List emas + bintang di sisi badan, lalu kursi pengemudi
+      ctx.strokeStyle = "#e8a33d";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(-58, -24);
+      ctx.quadraticCurveTo(-10, -13, 28, -13);
+      ctx.stroke();
+      ctx.fillStyle = "#f4b942";
+      ctx.save();
+      ctx.translate(-32, -8);
+      ctx.beginPath();
+      for (let k = 0; k < 10; k++) {
+        const ang = (k / 10) * Math.PI * 2 - Math.PI / 2;
+        const rr = k % 2 === 0 ? 4.4 : 1.9;
+        const px = Math.cos(ang) * rr;
+        const py = Math.sin(ang) * rr;
+        if (k === 0) ctx.moveTo(px, py);
+        else ctx.lineTo(px, py);
+      }
+      ctx.closePath();
+      ctx.fill();
+      ctx.restore();
+      ctx.fillStyle = "#7c271c";
+      ctx.beginPath();
+      ctx.moveTo(-34, -14);
+      ctx.lineTo(2, -12);
+      ctx.lineTo(4, -6);
+      ctx.lineTo(-32, -6);
+      ctx.closePath();
+      ctx.fill();
+
+      // Kaki Santa dengan boot mengarah ke depan
+      ctx.strokeStyle = "#33261a";
+      ctx.lineWidth = 6;
+      ctx.beginPath();
+      ctx.moveTo(-4, -13);
+      ctx.lineTo(13, -10);
+      ctx.lineTo(21, -6);
+      ctx.stroke();
+      ctx.fillStyle = "#f7f2e7";
+      ctx.fillRect(15, -13, 5, 6);
+      ctx.fillStyle = "#1d150e";
+      ctx.beginPath();
+      ctx.moveTo(18, -9);
+      ctx.quadraticCurveTo(28, -8, 29, -4);
+      ctx.lineTo(18, -3);
+      ctx.closePath();
+      ctx.fill();
+
+      // Syal hijau berkibar ke belakang searah angin
+      const scarfWave = Math.sin(now * 0.011) * 3 + Math.sin(now * 0.009) * 1.5;
+      ctx.fillStyle = "#38613c";
+      ctx.beginPath();
+      ctx.moveTo(-12, -37);
+      ctx.quadraticCurveTo(-26, -35 + scarfWave, -38, -31 + scarfWave * 1.4);
+      ctx.quadraticCurveTo(-27, -30 + scarfWave, -13, -31);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#38613c";
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      for (let i = 0; i < 3; i++) {
+        const fy = -31 + scarfWave * 1.4 + i * 1.6 - 1.6;
+        ctx.moveTo(-38, fy);
+        ctx.lineTo(-42, fy + 0.6);
+      }
+      ctx.stroke();
+
+      // Tubuh Santa berbaju merah: punggung, perut membulat, tepi putih, sabuk
+      ctx.fillStyle = "#c0392b";
+      ctx.beginPath();
+      ctx.moveTo(-25, -13);
+      ctx.quadraticCurveTo(-29, -30, -19, -39);
+      ctx.quadraticCurveTo(-8, -44, 2, -38);
+      ctx.quadraticCurveTo(10, -30, 8, -18);
+      ctx.quadraticCurveTo(6, -11, -4, -11);
+      ctx.quadraticCurveTo(-16, -11, -25, -13);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "#f7f2e7";
+      ctx.lineWidth = 3.4;
+      ctx.beginPath();
+      ctx.moveTo(1, -38);
+      ctx.quadraticCurveTo(8, -28, 6, -16);
+      ctx.stroke();
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(-24, -14);
+      ctx.quadraticCurveTo(-10, -10.5, 5, -12);
+      ctx.stroke();
       ctx.fillStyle = "#2b2118";
-      ctx.fillRect(-24, -22, 26, 5);
-      // Kepala
-      ctx.fillStyle = "#f0c8a0";
+      ctx.fillRect(-21, -24, 28, 5);
+      ctx.strokeStyle = "#f4b942";
+      ctx.lineWidth = 1.8;
+      ctx.strokeRect(-3, -24.5, 7, 6);
+
+      // Lengan dekat memegang tali kekang
+      ctx.strokeStyle = "#c0392b";
+      ctx.lineWidth = 5.5;
       ctx.beginPath();
-      ctx.arc(-6, -44, 7.5, 0, Math.PI * 2);
-      ctx.fill();
-      // Janggut putih
+      ctx.moveTo(-2, -34);
+      ctx.lineTo(9, -30);
+      ctx.lineTo(17, -27);
+      ctx.stroke();
       ctx.fillStyle = "#f7f2e7";
       ctx.beginPath();
-      ctx.ellipse(0, -38, 6.5, 8, 0.25, 0, Math.PI * 2);
+      ctx.arc(17.5, -27, 3.1, 0, Math.PI * 2);
       ctx.fill();
-      // Topi Santa + pom-pom
+
+      // Kepala: wajah, pipi merona, mata, alis, kumis & janggut bergelombang
+      const headY = Math.sin(now * 0.011 + 0.8) * 0.8;
+      ctx.save();
+      ctx.translate(0, headY);
+      ctx.fillStyle = "#f2cfa4";
+      ctx.beginPath();
+      ctx.arc(-3, -45, 8.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#e8b98a";
+      ctx.beginPath();
+      ctx.arc(4.6, -43.5, 2.3, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(224,122,95,0.5)";
+      ctx.beginPath();
+      ctx.arc(2.5, -41.5, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "#2b2118";
+      ctx.beginPath();
+      ctx.arc(1.5, -46.5, 1.15, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = "#f7f2e7";
+      ctx.lineWidth = 1.8;
+      ctx.beginPath();
+      ctx.moveTo(-1, -49.5);
+      ctx.quadraticCurveTo(2, -50.5, 4.5, -49.3);
+      ctx.stroke();
+      // Janggut dengan ombak animasi di tepi bawah
+      const bw = Math.sin(now * 0.008) * 1.6;
+      ctx.fillStyle = "#f7f2e7";
+      ctx.beginPath();
+      ctx.moveTo(-8, -47);
+      ctx.quadraticCurveTo(5, -49, 7.5, -43);
+      ctx.quadraticCurveTo(8.5, -36, 4, -31 + bw);
+      ctx.quadraticCurveTo(1, -34 + bw * 0.5, -2, -30 + bw);
+      ctx.quadraticCurveTo(-5, -34 + bw * 0.5, -8, -32 + bw);
+      ctx.quadraticCurveTo(-10.5, -38, -8, -47);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = "rgba(198,186,166,0.75)";
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(-4, -38);
+      ctx.quadraticCurveTo(-2, -35 + bw * 0.6, -3, -32 + bw);
+      ctx.moveTo(2, -40);
+      ctx.quadraticCurveTo(4, -37 + bw * 0.6, 3, -33 + bw);
+      ctx.stroke();
+      ctx.fillStyle = "#f7f2e7";
+      ctx.beginPath();
+      ctx.ellipse(4.5, -40.5, 4.2, 1.9, 0.35, 0, Math.PI * 2);
+      ctx.fill();
+      // Topi: kerucut merunduk dengan pom-pom berkibar + pita putih tebal
+      const tipX = 9 + Math.sin(now * 0.0075) * 2.2;
+      const tipY = -47 + Math.sin(now * 0.0095) * 1.6;
       ctx.fillStyle = "#c0392b";
       ctx.beginPath();
-      ctx.moveTo(-13, -48);
-      ctx.quadraticCurveTo(-4, -62, 8, -58);
-      ctx.quadraticCurveTo(2, -52, 3, -48);
+      ctx.moveTo(-11, -51);
+      ctx.quadraticCurveTo(-8, -62, 2, -60);
+      ctx.quadraticCurveTo(8, -58, tipX, tipY);
+      ctx.quadraticCurveTo(4, -52, 6, -50.5);
+      ctx.lineTo(-11, -50);
       ctx.closePath();
       ctx.fill();
       ctx.fillStyle = "#f7f2e7";
-      ctx.fillRect(-14, -50, 18, 4);
       ctx.beginPath();
-      ctx.arc(9, -58, 3.2, 0, Math.PI * 2);
+      ctx.ellipse(-2.5, -50.8, 10, 3.1, 0.06, 0, Math.PI * 2);
       ctx.fill();
-      // Lengan memegang tali kekang + kaki boot
-      ctx.strokeStyle = "#c0392b";
-      ctx.lineWidth = 5;
       ctx.beginPath();
-      ctx.moveTo(-6, -32);
-      ctx.lineTo(14, -24);
-      ctx.stroke();
-      ctx.fillStyle = "#f7f2e7";
-      ctx.beginPath();
-      ctx.arc(15, -24, 3, 0, Math.PI * 2);
+      ctx.arc(tipX, tipY - 0.5, 3.4, 0, Math.PI * 2);
       ctx.fill();
-      ctx.strokeStyle = "#2b2118";
-      ctx.lineWidth = 5;
-      ctx.beginPath();
-      ctx.moveTo(0, -10);
-      ctx.lineTo(16, -6);
-      ctx.stroke();
+      ctx.restore();
 
-      // Lentera hangat di depan kereta
+      // Lentera hangat berayun di depan kereta
+      const swing = Math.sin(now * 0.006) * 0.18;
+      ctx.save();
+      ctx.translate(47, -18);
+      ctx.rotate(swing);
       const flick = 0.8 + 0.2 * Math.sin(now * 0.02);
-      const glow = ctx.createRadialGradient(46, -16, 0, 46, -16, 26);
+      const glow = ctx.createRadialGradient(0, 3, 0, 0, 3, 24);
       glow.addColorStop(0, `rgba(244,185,66,${0.5 * flick})`);
       glow.addColorStop(1, "rgba(244,185,66,0)");
       ctx.fillStyle = glow;
       ctx.beginPath();
-      ctx.arc(46, -16, 26, 0, Math.PI * 2);
+      ctx.arc(0, 3, 24, 0, Math.PI * 2);
       ctx.fill();
-      ctx.fillStyle = "#f4b942";
-      ctx.fillRect(43, -20, 6, 8);
       ctx.strokeStyle = "#2b2118";
       ctx.lineWidth = 1.4;
-      ctx.strokeRect(43, -20, 6, 8);
+      ctx.beginPath();
+      ctx.moveTo(0, -4);
+      ctx.lineTo(0, 0);
+      ctx.stroke();
+      ctx.fillStyle = "#f4b942";
+      ctx.fillRect(-3, 0, 6, 8);
+      ctx.strokeRect(-3, 0, 6, 8);
+      ctx.fillStyle = "#fff3d6";
+      ctx.beginPath();
+      ctx.ellipse(0, 4, 1.6, 2.4, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
 
       ctx.restore();
     }
@@ -1421,35 +1846,54 @@ export default function ChristmasEffects() {
       ctx.rotate(Math.sin(now * 0.001 + phase) * 0.011 * (0.5 + wind.value));
       ctx.fillStyle = "#2e2118";
       ctx.fillRect(-2.5, -7, 5, 7);
-      ctx.fillStyle = color;
-      const tiers = 3;
+      const tiers = 4;
       for (let t = 0; t < tiers; t++) {
-        const tierH = h * 0.44;
-        const tierW = h * (0.5 - t * 0.11);
-        const topY = -h + t * h * 0.27;
+        const tierH = h * 0.42;
+        const tierW = h * (0.66 - t * 0.145);
+        const topY = -h + t * h * 0.235;
         const botY = topY + tierH;
-        ctx.beginPath();
-        ctx.moveTo(0, topY);
-        ctx.lineTo(-tierW / 2, botY);
-        // Tepi bawah bergerigi seperti cabang pinus
-        const teeth = 5;
-        for (let k = 1; k < teeth; k++) {
-          const fx = -tierW / 2 + (tierW * k) / teeth;
-          ctx.lineTo(fx - tierW / teeth / 2, botY);
-          ctx.lineTo(fx, botY - tierH * 0.14);
-        }
-        ctx.lineTo(tierW / 2, botY);
-        ctx.closePath();
+        const half = tierW / 2;
+        const baseY = botY - tierH * 0.1;
+        // Bentuk tingkat: puncak -> sisi turun -> tepi bawah bergelombang (cabang merunduk)
+        const tierPath = () => {
+          ctx.beginPath();
+          ctx.moveTo(0, topY);
+          ctx.lineTo(half, baseY);
+          const scallops = 3;
+          for (let k = 0; k < scallops; k++) {
+            const x1 = half - (tierW * k) / scallops;
+            const x2 = half - (tierW * (k + 1)) / scallops;
+            ctx.quadraticCurveTo((x1 + x2) / 2, botY + tierH * 0.04, x2, baseY);
+          }
+          ctx.lineTo(-half, baseY);
+          ctx.closePath();
+        };
+        tierPath();
+        ctx.fillStyle = color;
         ctx.fill();
+        // Pita bayangan di sepanjang tepi bawah tingkat
+        ctx.save();
+        tierPath();
+        ctx.clip();
+        ctx.fillStyle = "rgba(0,0,0,0.16)";
+        ctx.fillRect(-half - 2, botY - tierH * 0.3, tierW + 4, tierH * 0.34);
+        ctx.restore();
         if (snowy) {
-          ctx.strokeStyle = "rgba(242,233,216,0.65)";
-          ctx.lineWidth = 1.6;
+          // Salju tebal menempel di sepanjang sisi atas cabang (bukan garis tipis)
+          const snowTo = 0.62;
+          ctx.strokeStyle = "rgba(247,242,231,0.95)";
+          ctx.lineWidth = Math.max(2, tierW * 0.055);
+          ctx.lineCap = "round";
           ctx.beginPath();
           ctx.moveTo(0, topY + 2);
-          ctx.lineTo(-tierW / 2 + 3, botY - 2);
+          ctx.lineTo(-half * snowTo, topY + (baseY - topY) * snowTo);
           ctx.moveTo(0, topY + 2);
-          ctx.lineTo(tierW / 2 - 3, botY - 2);
+          ctx.lineTo(half * snowTo, topY + (baseY - topY) * snowTo);
           ctx.stroke();
+          ctx.fillStyle = "rgba(247,242,231,0.95)";
+          ctx.beginPath();
+          ctx.ellipse(0, topY + 2, Math.max(3, tierW * 0.08), 2.6, 0, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
       ctx.restore();
@@ -1459,103 +1903,172 @@ export default function ChristmasEffects() {
       const phase = seedBase;
       const sway = Math.sin(now * 0.0009 + phase) * 0.008 * (0.5 + wind.value);
       const topY = groundY - h;
-      const baseHalf = h * 0.34;
+      const baseHalf = h * 0.35;
       const halfAt = (y) => {
         const f = clamp((y - topY) / h, 0, 1);
         return Math.max(4, f * baseHalf);
       };
+      const gs = h / 190; // skala relatif untuk hiasan berukuran tetap
 
-      // Bayangan salju di tanah
-      ctx.fillStyle = "rgba(242,233,216,0.10)";
+      // Bayangan lembut di atas salju
+      ctx.fillStyle = "rgba(96,110,135,0.20)";
       ctx.beginPath();
-      ctx.ellipse(x, groundY + 3, baseHalf * 1.15, 7, 0, 0, Math.PI * 2);
+      ctx.ellipse(x, groundY + 4, baseHalf * 1.2, 7, 0, 0, Math.PI * 2);
       ctx.fill();
 
       ctx.save();
       ctx.translate(x, groundY);
       ctx.rotate(sway);
       ctx.translate(-x, -groundY);
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
 
       // Batang
       ctx.fillStyle = "#3a2a1c";
-      ctx.fillRect(x - 5, groundY - 12, 10, 13);
+      ctx.fillRect(x - h * 0.028, groundY - 13 * gs, h * 0.056, 14 * gs);
 
-      // Tiga tingkat dedaunan pinus
-      ctx.fillStyle = "#1e3d26";
+      // Empat tingkat dedaunan merunduk; salju tebal menempel di sisi cabangnya
       const tiers = [
-        [0.06, 0.42],
-        [0.34, 0.66],
-        [0.58, 0.92],
+        [0.04, 0.34],
+        [0.28, 0.57],
+        [0.51, 0.79],
+        [0.72, 0.97],
       ];
       for (const [f0, f1] of tiers) {
-        const yTop = topY + h * f0;
-        const yBot = topY + h * (f1 + 0.1);
-        const hw = halfAt(yBot) * 1.06;
-        ctx.beginPath();
-        ctx.moveTo(x, yTop);
-        ctx.lineTo(x - hw, yBot);
-        const teeth = 6;
-        for (let k = 1; k < teeth; k++) {
-          const fx = x - hw + (2 * hw * k) / teeth;
-          ctx.lineTo(fx - hw / teeth, yBot);
-          ctx.lineTo(fx, yBot - h * 0.035);
-        }
-        ctx.lineTo(x + hw, yBot);
-        ctx.closePath();
+        const ty = topY + h * f0;
+        const by = Math.min(groundY - 3 * gs, topY + h * (f1 + 0.05));
+        const hw = halfAt(by) * 1.04;
+        const tierH = by - ty;
+        const baseY = by - tierH * 0.08;
+        const tierPath = () => {
+          ctx.beginPath();
+          ctx.moveTo(x, ty);
+          ctx.lineTo(x + hw, baseY);
+          const scallops = 4;
+          for (let k = 0; k < scallops; k++) {
+            const x1 = x + hw - (2 * hw * k) / scallops;
+            const x2 = x + hw - (2 * hw * (k + 1)) / scallops;
+            ctx.quadraticCurveTo((x1 + x2) / 2, by + tierH * 0.05, x2, baseY);
+          }
+          ctx.lineTo(x - hw, baseY);
+          ctx.closePath();
+        };
+        tierPath();
+        ctx.fillStyle = "#1e3d26";
         ctx.fill();
-        // Salju di tepi tiap tingkat
-        ctx.strokeStyle = "rgba(242,233,216,0.7)";
-        ctx.lineWidth = 2;
+        ctx.save();
+        tierPath();
+        ctx.clip();
+        ctx.fillStyle = "rgba(0,0,0,0.17)";
+        ctx.fillRect(x - hw - 2, by - tierH * 0.3, hw * 2 + 4, tierH * 0.36);
+        ctx.fillStyle = "rgba(255,255,255,0.05)";
+        ctx.fillRect(x - hw - 2, ty, hw * 2 + 4, tierH * 0.3);
+        ctx.restore();
+        // Salju tebal di sepanjang sisi cabang (garis tebal, bukan coretan tipis)
+        const snowTo = 0.6;
+        ctx.strokeStyle = "rgba(247,242,231,0.95)";
+        ctx.lineWidth = Math.max(2.2, hw * 0.11);
         ctx.beginPath();
-        ctx.moveTo(x, yTop + 3);
-        ctx.lineTo(x - hw + 4, yBot - 3);
-        ctx.moveTo(x, yTop + 3);
-        ctx.lineTo(x + hw - 4, yBot - 3);
+        ctx.moveTo(x, ty + 2.5 * gs);
+        ctx.lineTo(x - hw * snowTo, ty + (baseY - ty) * snowTo);
+        ctx.moveTo(x, ty + 2.5 * gs);
+        ctx.lineTo(x + hw * snowTo, ty + (baseY - ty) * snowTo);
         ctx.stroke();
       }
 
-      // Hiasan bola berkelip
-      const ornamentColors = ["#d93a2b", "#f4b942", "#e8a33d", "#76a852", "#f2e9d8"];
-      for (let i = 0; i < 30; i++) {
-        const f = 0.16 + seeded(seedBase * 31 + i * 3) * 0.78;
+      // Rantai lampu: swag melengkung antar tepi cabang dengan bola lampu berkelip
+      const garlandRows = [0.34, 0.57, 0.79];
+      const bulbCols = ["#f4b942", "#ffd977", "#ffb35c", "#fff1cf"];
+      garlandRows.forEach((f, row) => {
+        const gy = topY + h * f;
+        const hw = halfAt(gy) * 0.95;
+        const sag = h * 0.075;
+        const x0 = x - hw;
+        const x1 = x + hw;
+        const cxp = x;
+        const cyp = gy + sag * 2;
+        ctx.strokeStyle = "rgba(244,185,66,0.45)";
+        ctx.lineWidth = 1.3;
+        ctx.beginPath();
+        ctx.moveTo(x0, gy);
+        ctx.quadraticCurveTo(cxp, cyp, x1, gy);
+        ctx.stroke();
+        for (let k = 1; k < 10; k++) {
+          const tt = k / 10;
+          const mt = 1 - tt;
+          const px = mt * mt * x0 + 2 * mt * tt * cxp + tt * tt * x1;
+          const py = mt * mt * gy + 2 * mt * tt * cyp + tt * tt * gy;
+          const tw = 0.5 + 0.5 * Math.sin(now * 0.005 + k * 1.4 + row * 2.1 + seedBase);
+          ctx.globalAlpha = 0.35 + 0.6 * tw;
+          ctx.fillStyle = bulbCols[(k + row) % bulbCols.length];
+          ctx.beginPath();
+          ctx.arc(px, py, 2 * gs + 0.6, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      });
+      ctx.globalAlpha = 1;
+
+      // Hiasan bola berwarna dengan titik kilau
+      const ornamentColors = ["#d93a2b", "#f4b942", "#e8a33d", "#76a852", "#e8e3d3", "#7fb0c9"];
+      for (let i = 0; i < 26; i++) {
+        const f = 0.18 + seeded(seedBase * 31 + i * 3) * 0.74;
         const yy = topY + h * f;
-        const hw = halfAt(yy) * 0.82;
+        const hw = halfAt(yy) * 0.8;
         const xx = x + (seeded(seedBase * 57 + i * 7) - 0.5) * 2 * hw;
-        const tw = 0.45 + 0.55 * (0.5 + 0.5 * Math.sin(now * 0.004 + i * 1.7 + seedBase));
+        const r = (2.2 + seeded(seedBase * 13 + i * 11) * 1.5) * gs + 0.5;
+        const tw = 0.7 + 0.3 * Math.sin(now * 0.003 + i * 1.7 + seedBase);
         ctx.globalAlpha = tw;
         ctx.fillStyle = ornamentColors[i % ornamentColors.length];
         ctx.beginPath();
-        ctx.arc(xx, yy, 2.3, 0, Math.PI * 2);
+        ctx.arc(xx, yy, r, 0, Math.PI * 2);
         ctx.fill();
-      }
-      ctx.globalAlpha = 1;
-
-      // Rantai lampu melingkar dari puncak ke bawah
-      ctx.fillStyle = "#ffd977";
-      for (let k = 0; k <= 36; k++) {
-        const tt = k / 36;
-        const yy = topY + 8 + tt * h * 0.8;
-        const ang = tt * Math.PI * 5 + seedBase;
-        const rad = halfAt(yy) * 0.86;
-        const xx = x + Math.cos(ang) * rad;
-        if (Math.cos(ang) < -0.25) continue;
-        const tw = 0.5 + 0.5 * Math.sin(now * 0.005 + k * 1.3);
-        ctx.globalAlpha = 0.35 + 0.55 * tw;
+        ctx.globalAlpha = tw * 0.85;
+        ctx.fillStyle = "#ffffff";
         ctx.beginPath();
-        ctx.arc(xx, yy, 1.7, 0, Math.PI * 2);
+        ctx.arc(xx - r * 0.32, yy - r * 0.36, r * 0.32, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
 
-      // Bintang di puncak dengan cahaya berdenyut
-      const starR = 9 + Math.sin(now * 0.003 + seedBase) * 1.2;
-      const starGlow = ctx.createRadialGradient(x, topY - 3, 0, x, topY - 3, starR * 3.2);
+      // Kilau bintang kecil sesekali di dedaunan
+      ctx.strokeStyle = "#fff3d6";
+      ctx.lineWidth = 1.1;
+      for (let i = 0; i < 8; i++) {
+        const f = 0.15 + seeded(seedBase * 71 + i * 5) * 0.75;
+        const yy = topY + h * f;
+        const hw = halfAt(yy) * 0.7;
+        const xx = x + (seeded(seedBase * 97 + i * 9) - 0.5) * 2 * hw;
+        const tw = Math.sin(now * 0.004 + i * 2.3 + seedBase);
+        if (tw < 0.75) continue;
+        const len = (3 + tw * 2.5) * gs + 1;
+        ctx.globalAlpha = (tw - 0.75) * 3.2;
+        ctx.beginPath();
+        ctx.moveTo(xx - len, yy);
+        ctx.lineTo(xx + len, yy);
+        ctx.moveTo(xx, yy - len);
+        ctx.lineTo(xx, yy + len);
+        ctx.stroke();
+      }
+      ctx.globalAlpha = 1;
+
+      // Bintang puncak: cahaya berdenyut + sinar kilau bersilangan
+      const starR = (9 + Math.sin(now * 0.003 + seedBase) * 1.2) * gs + 3;
+      const starGlow = ctx.createRadialGradient(x, topY - 3, 0, x, topY - 3, starR * 3.4);
       starGlow.addColorStop(0, "rgba(244,185,66,0.5)");
       starGlow.addColorStop(1, "rgba(244,185,66,0)");
       ctx.fillStyle = starGlow;
       ctx.beginPath();
-      ctx.arc(x, topY - 3, starR * 3.2, 0, Math.PI * 2);
+      ctx.arc(x, topY - 3, starR * 3.4, 0, Math.PI * 2);
       ctx.fill();
+      ctx.strokeStyle = "rgba(255,243,214,0.75)";
+      ctx.lineWidth = 1.4;
+      const ray = starR * (1.7 + 0.25 * Math.sin(now * 0.005 + seedBase));
+      ctx.beginPath();
+      ctx.moveTo(x - ray, topY - 3);
+      ctx.lineTo(x + ray, topY - 3);
+      ctx.moveTo(x, topY - 3 - ray);
+      ctx.lineTo(x, topY - 3 + ray);
+      ctx.stroke();
       ctx.fillStyle = "#f4b942";
       ctx.beginPath();
       for (let k = 0; k < 8; k++) {
@@ -1569,53 +2082,196 @@ export default function ChristmasEffects() {
       ctx.closePath();
       ctx.fill();
 
-      // Kotak kado kecil di kaki pohon
+      // Kotak kado di kaki pohon (berskala mengikuti pohon), pita silang + simpul pita
       const gifts = [
-        [-52, 15, 11, "#d93a2b"],
-        [34, 13, 10, "#e8a33d"],
-        [52, 10, 8, "#4f7a4a"],
+        [-52, 15, 12, "#d93a2b"],
+        [36, 13, 10, "#e8a33d"],
+        [55, 10, 8, "#4f7a4a"],
       ];
-      for (const [gx, gw, gh, gc] of gifts) {
-        ctx.fillStyle = gc;
-        ctx.fillRect(x + gx - gw / 2, groundY - gh, gw, gh);
-        ctx.strokeStyle = "rgba(242,233,216,0.85)";
-        ctx.lineWidth = 1.4;
+      for (const [gx0, gw0, gh0, gc] of gifts) {
+        const gw = gw0 * gs;
+        const gh = gh0 * gs;
+        const gx = x + gx0 * gs;
+        ctx.fillStyle = "rgba(96,110,135,0.25)";
         ctx.beginPath();
-        ctx.moveTo(x + gx, groundY - gh);
-        ctx.lineTo(x + gx, groundY);
-        ctx.moveTo(x + gx - gw / 2, groundY - gh / 2);
-        ctx.lineTo(x + gx + gw / 2, groundY - gh / 2);
+        ctx.ellipse(gx, groundY + 1.5, gw * 0.62, 2.2 * gs + 0.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = gc;
+        ctx.fillRect(gx - gw / 2, groundY - gh, gw, gh);
+        ctx.strokeStyle = "rgba(242,233,216,0.9)";
+        ctx.lineWidth = 1.3 * gs + 0.4;
+        ctx.beginPath();
+        ctx.moveTo(gx, groundY - gh);
+        ctx.lineTo(gx, groundY);
+        ctx.moveTo(gx - gw / 2, groundY - gh / 2);
+        ctx.lineTo(gx + gw / 2, groundY - gh / 2);
         ctx.stroke();
+        ctx.fillStyle = "rgba(242,233,216,0.95)";
+        ctx.save();
+        ctx.translate(gx, groundY - gh);
+        ctx.rotate(0.5);
+        ctx.beginPath();
+        ctx.ellipse(-2.4 * gs, 0, 2.6 * gs + 0.5, 1.4 * gs + 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+        ctx.save();
+        ctx.translate(gx, groundY - gh);
+        ctx.rotate(-0.5);
+        ctx.beginPath();
+        ctx.ellipse(2.4 * gs, 0, 2.6 * gs + 0.5, 1.4 * gs + 0.4, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
       }
 
       ctx.restore();
     }
 
-    // Bukit salju + hutan pinus + dua pohon natal besar di DASAR HALAMAN
-    // (menempel di bawah dokumen, bukan melayang di viewport).
+    // ---------------- kado Santa yang jatuh ke dasar halaman ----------------
+    let fallingGifts = [];
+    let landedGifts = [];
+
+    function spawnFallingGift(sx, syScreen) {
+      fallingGifts.push({
+        x: sx + rand(-12, 12),
+        yDoc: syScreen + window.scrollY + 12,
+        vy: rand(0.25, 0.55),
+        term: rand(1.25, 1.65),
+        phase: rand(0, Math.PI * 2),
+        s: rand(13, 17),
+        color: pick(["#c0392b", "#e8a33d", "#4f7a4a", "#7a4a8c", "#2e6f8e"]),
+        ribbon: pick(["#f2e9d8", "#f4b942", "#e8a33d"]),
+        landed: false,
+      });
+    }
+
+    function updateGifts(dt, now) {
+      if (!fallingGifts.length) return;
+      for (const g of fallingGifts) {
+        if (g.landed) continue;
+        // Parasut mengembangkan kecepatan terminal yang pelan + oleng tertiup angin
+        g.vy = Math.min(g.vy + 0.02 * dt, g.term);
+        g.yDoc += g.vy * dt;
+        g.x += (Math.sin(now * 0.0018 + g.phase) * 0.45 + wind.value * 0.18) * dt;
+        const gy = frontHillDocY(g.x);
+        if (g.yDoc >= gy) {
+          g.yDoc = gy;
+          g.landed = true;
+          landedGifts.push(g);
+        }
+      }
+      fallingGifts = fallingGifts.filter((g) => !g.landed);
+      if (landedGifts.length > 14) landedGifts.splice(0, landedGifts.length - 14);
+    }
+
+    // Kotak kado dengan pita silang (dipakai kado jatuh maupun yang sudah mendarat)
+    function drawGiftBox(x, yBase, s, color, ribbon, bow) {
+      const bw = s;
+      const bh = s * 0.78;
+      ctx.fillStyle = color;
+      ctx.fillRect(x - bw / 2, yBase - bh, bw, bh);
+      ctx.fillStyle = "rgba(0,0,0,0.14)";
+      ctx.fillRect(x - bw / 2, yBase - bh * 0.3, bw, bh * 0.3);
+      ctx.strokeStyle = ribbon;
+      ctx.lineWidth = Math.max(1.4, s * 0.12);
+      ctx.beginPath();
+      ctx.moveTo(x, yBase - bh);
+      ctx.lineTo(x, yBase);
+      ctx.moveTo(x - bw / 2, yBase - bh * 0.5);
+      ctx.lineTo(x + bw / 2, yBase - bh * 0.5);
+      ctx.stroke();
+      if (bow) {
+        ctx.fillStyle = ribbon;
+        ctx.save();
+        ctx.translate(x, yBase - bh);
+        ctx.rotate(0.55);
+        ctx.beginPath();
+        ctx.ellipse(-s * 0.16, 0, s * 0.17, s * 0.09, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.rotate(-1.1);
+        ctx.beginPath();
+        ctx.ellipse(s * 0.16, 0, s * 0.17, s * 0.09, 0, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.restore();
+      }
+      // Debu salju di atas tutup kado
+      ctx.fillStyle = "rgba(247,242,231,0.85)";
+      ctx.beginPath();
+      ctx.ellipse(x, yBase - bh + 1, bw * 0.32, Math.max(1.2, s * 0.08), 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    function drawFallingGifts(now) {
+      for (const g of fallingGifts) {
+        const sy = g.yDoc - window.scrollY;
+        if (sy < -90 || sy > H + 40) continue;
+        const rot = Math.sin(now * 0.002 + g.phase) * 0.13;
+        const canopyR = g.s * 0.95;
+        const stringLen = g.s * 1.75;
+        ctx.save();
+        ctx.translate(g.x, sy);
+        ctx.rotate(rot);
+        // Parasut belang warna kado
+        for (let k = 0; k < 4; k++) {
+          const a0 = Math.PI + (k * Math.PI) / 4;
+          const a1 = a0 + Math.PI / 4;
+          ctx.beginPath();
+          ctx.moveTo(0, -stringLen);
+          ctx.arc(0, -stringLen, canopyR, a0, a1);
+          ctx.closePath();
+          ctx.fillStyle = k % 2 === 0 ? g.color : "#f7f2e7";
+          ctx.fill();
+        }
+        ctx.strokeStyle = "rgba(242,233,216,0.8)";
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(-canopyR * 0.92, -stringLen + 2);
+        ctx.lineTo(-g.s / 2, -g.s * 0.78);
+        ctx.moveTo(canopyR * 0.92, -stringLen + 2);
+        ctx.lineTo(g.s / 2, -g.s * 0.78);
+        ctx.moveTo(0, -stringLen - canopyR * 0.6);
+        ctx.lineTo(0, -g.s * 0.78);
+        ctx.stroke();
+        drawGiftBox(0, 0, g.s, g.color, g.ribbon, true);
+        ctx.restore();
+      }
+    }
+
+    // Bukit salju + hutan pinus + dua pohon natal besar di DASAR HALAMAN.
+    // groundY dihitung dari jarak viewport ke dasar dokumen (distToBottom):
+    // saat tepat di dasar halaman groundY = H + 8 (menempel bawah layar);
+    // makin jauh dari dasar, groundY makin ke bawah layar sampai tak terlihat.
+    const FRONT_HILL = { liftA: 5, liftB: 6, phase: 4.1 };
+    function hillLineY(x, groundY, liftA, liftB, phase) {
+      return (
+        groundY -
+        liftA -
+        liftB * Math.sin(x * 0.004 + phase) -
+        liftB * 0.5 * Math.sin(x * 0.011 + phase * 2)
+      );
+    }
+    function frontHillDocY(x) {
+      const docBase = (cachedDocHeight || document.documentElement.scrollHeight) + 8;
+      return hillLineY(x, docBase, FRONT_HILL.liftA, FRONT_HILL.liftB, FRONT_HILL.phase);
+    }
+
     function drawPageBottomScenery(now) {
       const docH = cachedDocHeight || document.documentElement.scrollHeight;
-      const baseY = docH - window.scrollY - H;
-      if (baseY > H + 320 || baseY < -320) return;
-      const groundY = baseY + 8;
+      const distToBottom = docH - window.scrollY - H;
+      if (distToBottom > 360 || distToBottom < -120) return;
+      const groundY = H + distToBottom + 8;
 
       const hillPath = (liftA, liftB, phase) => {
         ctx.beginPath();
         ctx.moveTo(-24, groundY + 60);
         for (let x = -24; x <= W + 24; x += 30) {
-          const y =
-            groundY -
-            liftA -
-            liftB * Math.sin(x * 0.004 + phase) -
-            liftB * 0.5 * Math.sin(x * 0.011 + phase * 2);
-          ctx.lineTo(x, y);
+          ctx.lineTo(x, hillLineY(x, groundY, liftA, liftB, phase));
         }
         ctx.lineTo(W + 24, groundY + 60);
         ctx.closePath();
       };
 
-      // Lapisan bukit belakang
-      ctx.fillStyle = "#282218";
+      // Lapisan bukit belakang (siluet hijau gelap)
+      ctx.fillStyle = "#262019";
       hillPath(16, 9, 1.7);
       ctx.fill();
 
@@ -1625,29 +2281,51 @@ export default function ChristmasEffects() {
       for (let i = 0; i < backCount; i++) {
         const x = i * backSpacing + seeded(i * 13) * 26 - 20;
         const h = 44 + seeded(i * 29) * 58;
-        drawPine(x, groundY + 4, h, "#232b1e", i * 1.31, now, false);
+        drawPine(x, groundY + 4, h, "#1f281c", i * 1.31, now, false);
       }
 
-      // Bukit depan bersalju
-      ctx.fillStyle = "#1d1912";
-      hillPath(5, 6, 4.1);
+      // Bukit depan BERSALJU (palet selaras salju di panel: putih -> krem)
+      const snowGrad = ctx.createLinearGradient(0, groundY - 26, 0, groundY + 60);
+      snowGrad.addColorStop(0, "#fdfaf1");
+      snowGrad.addColorStop(0.35, "#f6efe0");
+      snowGrad.addColorStop(1, "#e2d4b8");
+      ctx.fillStyle = snowGrad;
+      hillPath(FRONT_HILL.liftA, FRONT_HILL.liftB, FRONT_HILL.phase);
       ctx.fill();
-      ctx.strokeStyle = "rgba(242,233,216,0.55)";
-      ctx.lineWidth = 2;
+      ctx.strokeStyle = "rgba(122,106,78,0.28)";
+      ctx.lineWidth = 1.4;
       ctx.beginPath();
       for (let x = -24; x <= W + 24; x += 30) {
-        const y = groundY - 5 - 6 * Math.sin(x * 0.004 + 4.1) - 3 * Math.sin(x * 0.011 + 8.2) - 1.5;
+        const y =
+          hillLineY(x, groundY, FRONT_HILL.liftA, FRONT_HILL.liftB, FRONT_HILL.phase) + 2.5;
         if (x === -24) ctx.moveTo(x, y);
         else ctx.lineTo(x, y);
       }
       ctx.stroke();
+
+      // Glitter berkelip di atas salju dasar
+      ctx.fillStyle = "#ffffff";
+      for (let i = 0; i < 70; i++) {
+        const tw = 0.5 + 0.5 * Math.sin(now * 0.004 + i * 2.39);
+        if (tw < 0.72) continue;
+        const sx = seeded(i * 3.71) * W;
+        const sy =
+          hillLineY(sx, groundY, FRONT_HILL.liftA, FRONT_HILL.liftB, FRONT_HILL.phase) +
+          4 +
+          seeded(i * 9.13) * 18;
+        ctx.globalAlpha = (tw - 0.72) * 2.6;
+        ctx.beginPath();
+        ctx.arc(sx, sy, 1.3, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
 
       // Barisan pinus depan (sedikit lebih besar, berujung salju)
       const frontSpacing = 96;
       const frontCount = Math.ceil(W / frontSpacing) + 2;
       for (let i = 0; i < frontCount; i++) {
         const x = i * frontSpacing + seeded(i * 41 + 7) * 40 - 16;
-        if (W > 700 && ((x > 40 && x < 190) || (x > W - 190 && x < W - 40))) continue; // beri ruang pohon besar
+        if (W > 700 && ((x > 40 && x < 190) || (x > W - 190 && x < W - 40))) continue;
         const h = 66 + seeded(i * 53 + 3) * 64;
         drawPine(x, groundY + 6, h, "#17211a", i * 2.17, now, true);
       }
@@ -1657,6 +2335,17 @@ export default function ChristmasEffects() {
       const treeScale = small ? 0.55 : 1;
       drawDecoratedTree(small ? 46 : 78, groundY + 8, 190 * treeScale, now, 2.3);
       drawDecoratedTree(W - (small ? 46 : 78), groundY + 8, 168 * treeScale, now, 5.1);
+
+      // Kado-kado dari Santa yang sudah mendarat di salju dasar
+      for (const g of landedGifts) {
+        const sy = g.yDoc - window.scrollY;
+        if (sy < -40 || sy > H + 40) continue;
+        ctx.fillStyle = "rgba(96,110,135,0.22)";
+        ctx.beginPath();
+        ctx.ellipse(g.x, sy + 2, g.s * 0.62, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawGiftBox(g.x, sy, g.s, g.color, g.ribbon, true);
+      }
     }
 
     // ---------------- manusia salju di atas tumpukan salju ----------------
@@ -1768,10 +2457,14 @@ export default function ChristmasEffects() {
       }
 
       ctx.save();
-      // Bayangan mungil di atas salju panel
-      ctx.fillStyle = "rgba(0,0,0,0.18)";
+      // Bayangan mungil di atas salju panel + gundukan pangkal yang menyatu
+      ctx.fillStyle = "rgba(74,60,38,0.13)";
       ctx.beginPath();
       ctx.ellipse(x, surf + 2, radii[0] * scales[0] * 1.15, 3, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = "rgba(246,239,224,0.85)";
+      ctx.beginPath();
+      ctx.ellipse(x, surf + 1, radii[0] * scales[0] * 1.3, 3.2, 0, 0, Math.PI * 2);
       ctx.fill();
 
       // Lengan ranting (digambar sebelum badan tengah supaya tersembunyi pangkalnya)
@@ -1800,13 +2493,32 @@ export default function ChristmasEffects() {
       for (let i = 0; i < 3; i++) {
         if (scales[i] < 0.04) continue;
         const r = radii[i] * scales[i];
-        const grad = ctx.createRadialGradient(x - r * 0.35, centers[i] - r * 0.4, r * 0.15, x, centers[i], r * 1.15);
+        const grad = ctx.createRadialGradient(x - r * 0.32, centers[i] - r * 0.42, r * 0.12, x, centers[i], r * 1.12);
         grad.addColorStop(0, "#ffffff");
-        grad.addColorStop(1, "#e3d5b8");
+        grad.addColorStop(0.55, "#f8f2e3");
+        grad.addColorStop(0.85, "#f0e7d0");
+        grad.addColorStop(1, "#e6dabd");
         ctx.fillStyle = grad;
         ctx.beginPath();
         ctx.ellipse(x, centers[i], r, r * squash(scales[i]), 0, 0, Math.PI * 2);
         ctx.fill();
+      }
+
+      // Glitter berkelip di permukaan bola (selaras kilau salju panel)
+      ctx.fillStyle = "rgba(255,255,255,0.9)";
+      for (let i = 0; i < 3; i++) {
+        if (scales[i] < 0.3) continue;
+        for (let k = 0; k < 3; k++) {
+          const ang = -2.2 + seeded(snowman.phase * 10 + i * 7 + k * 3) * 1.6;
+          const rr = radii[i] * scales[i] * (0.45 + seeded(i * 13 + k * 5) * 0.4);
+          const px = x + Math.cos(ang) * rr;
+          const py = centers[i] + Math.sin(ang) * rr * squash(scales[i]);
+          if (Math.sin(now * 0.003 + snowman.phase + i * 2 + k * 1.7) > 0.9) {
+            ctx.beginPath();
+            ctx.arc(px, py, 1, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        }
       }
 
       // Kancing batubara di badan tengah
@@ -1906,6 +2618,7 @@ export default function ChristmasEffects() {
       updateMeteors(dt, now);
       updateSnowman(dt);
       updateSanta(now);
+      updateGifts(dt, now);
       checkTouchCollapses();
 
       ctx.clearRect(0, 0, W, H);
@@ -1916,6 +2629,7 @@ export default function ChristmasEffects() {
       drawFireworks(now);
       drawSanta(now);
       drawPageBottomScenery(now);
+      drawFallingGifts(now);
       drawStringLights(now);
       for (const cap of caps) drawCap(cap, now);
       drawSnowman(now);
@@ -1982,6 +2696,7 @@ export default function ChristmasEffects() {
     }
 
     return () => {
+      stopSfxFile("bells");
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("resize", resize);

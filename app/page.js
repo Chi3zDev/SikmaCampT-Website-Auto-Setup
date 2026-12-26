@@ -751,12 +751,6 @@ export default function Home() {
           </div>
         )}
 
-        <p className="foot-note">
-          Efek natal: klik layar untuk kembang api, dan dengarkan Santa lewat di atas. Arahkan kursor
-          ke salju di tepi atas panel & tombol untuk melelehkannya; klik saljunya untuk
-          meruntuhkannya. Kalau salju di tombol tumbuh sampai menyentuh teks di atasnya, salju itu
-          runtuh sendiri ke bawah.
-        </p>
       </main>
     </>
   );
