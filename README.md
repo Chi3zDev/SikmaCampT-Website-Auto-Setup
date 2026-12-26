@@ -2,7 +2,7 @@
 
 Website AI generator buat bagian pertama dari project autosetup bot: user deskripsiin server Discord yang diinginkan, AI generate rancangan (roles + categories + channels) dalam JSON, user konfirmasi, lalu website ngasih **token** sekali-pakai. Token itu nanti dipakai bot Discord lewat command `/autosetup <token>`.
 
-> **Edisi Natal:** langit malam berbintang + bulan, lampu natal yang bergoyang, kembang api (klik layar buat meledakkan!), dan salju yang menumpuk **hanya di tepi atas heading & panel** — bisa meleleh saat kursor diarahkan ke atasnya dan ambruk saat diklik. Semua digambar satu canvas `pointer-events: none` (`app/components/ChristmasEffects.js`), jadi tidak pernah menghalangi klik tombol. Tombol "Salju: on/off" di pojok kanan bawah buat mematikan efeknya.
+> **Edisi Natal:** langit malam berbintang + bulan, lampu natal yang bergoyang, kembang api (klik layar buat meledakkan!), Santa & rusa beterbangan melintas di atas layar (dengan bunyi lonceng bila suara dibuka), salju menumpuk **di tepi atas heading, panel, dan tombol** — bisa meleleh saat kursor diarahkan ke atasnya, ambruk saat diklik, dan runtuh sendiri kalau tumbuh sampai menyentuh teks di atas tombol — manusia salju yang tumbuh sendiri di atas tumpukan panel, kembang api 6 jenis dengan bunyi letusan masing-masing (semua disintesis WebAudio), angin, awan, meteor, dan hutan pinus + dua pohon natal besar di dasar halaman. Semua digambar satu canvas `pointer-events: none` (`app/components/ChristmasEffects.js`), jadi tidak pernah menghalangi klik tombol. Tombol "Salju: on/off" di pojok kanan bawah buat mematikan efeknya.
 
 ## API key milik pengguna (wajib) — tidak ada key server
 
@@ -10,12 +10,12 @@ Website ini **tidak menyediakan API key AI sama sekali** (biar kuota/tagihan pem
 
 | Provider | Model bawaan yang bisa dipilih |
 |---|---|
-| Gemini (Google AI) | Gemini 3.6 Flash, 2.5 Flash/Pro, 2.0 Flash |
-| ChatGPT (OpenAI) | GPT-4o mini / 4o, GPT-4.1 / 4.1 mini, o4-mini |
-| Claude (Anthropic) | Sonnet 4.5, 3.5 Sonnet, 3.5 Haiku |
-| Groq | Llama 3.3 70B, Llama 3.1 8B, DeepSeek R1 distill, Qwen3 |
-| OpenRouter | GPT-4o mini, Gemini 2.5 Flash, Claude Sonnet 4, Llama 3.3, DeepSeek V3 |
-| DeepSeek | DeepSeek Chat (V3), DeepSeek Reasoner (R1) |
+| Gemini (Google AI) | Gemini 4 Hydrogen (penerus Flash), 4 Neon, 4 Carbon, 3.8 Flash, 3.6 Flash, 3.5 Flash-Lite |
+| ChatGPT (OpenAI) | GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna, GPT-5.4, GPT-5.4 mini |
+| Claude (Anthropic) | Sonnet 5.6, Haiku 5.5, Opus 5.6, Fable 5.2 |
+| Groq | GPT-OSS 120B, GPT-OSS 20B, Qwen 3.8 27B (preview) |
+| OpenRouter | GPT-6 Luna, GPT-6.2 Sol, Gemini 4 Neon/Carbon, Claude Sonnet 5.6, DeepSeek V4.1 Flash 1214 |
+| DeepSeek | DeepSeek V4.1 Flash (`deepseek-flash`), V4 Pro (difase-out) |
 | Custom | endpoint OpenAI-compatible apa pun + Base URL sendiri |
 
 Cara kerjanya:
@@ -23,7 +23,7 @@ Cara kerjanya:
 - Tombol **Generate** tidak aktif sampai API key (dan, untuk provider custom, Base URL + nama model) terisi. Di server, request tanpa key langsung ditolak `400` — tidak ada fallback ke env apa pun.
 - Key user hanya disimpan di `localStorage` browsernya sendiri (bisa dimatikan lewat checkbox "ingat di browser ini"), dan hanya dikirim ke `POST /api/generate` **saat generate**.
 - Di server, key dipakai sekali buat manggil provider lalu dibuang: **tidak disimpan, tidak masuk Redis/token, tidak ditulis ke log.**
-- Daftar provider/model ada di `lib/aiProviders.js` (client & server berbagi file yang sama, tanpa secret). Model di luar preset bisa diketik manual.
+- Daftar provider/model ada di `lib/aiProviders.js` (client & server berbagi file yang sama, tanpa secret), diperbarui per **26 Desember 2026** mengikuti katalog resmi tiap provider. Model lama yang sudah retired otomatis diarahkan ke pengganti resminya (`replacementForRetiredModel`), jadi pengguna lama tidak error. Model di luar preset bisa diketik manual.
 - Base URL custom divalidasi ketat (wajib https, port 443 saja, localhost/IP privat/metadata ditolak) supaya tidak bisa dipakai buat SSRF dari server.
 
 ## Fix emoji dobel di channel
@@ -33,6 +33,14 @@ Dulu nama channel kadang keluar dobel emoji seperti `📢┃📢-pengumuman`, ka
 1. Prompt AI (`lib/prompt.js`) disuruh menaruh emoji **hanya** di field `emoji` (satu saja), `name` tanpa emoji sama sekali.
 2. `sanitizeConfig()` di server membersihkan hasil AI sebelum dikirim ke browser.
 3. `applyStyle()` di `lib/textStyle.js` membersihkan lagi sebelum emoji ditempel sesuai gaya pemisah pilihan user, dan `POST /api/setup` menjalankan `dedupeStyledName()` sebagai pengaman terakhir sebelum config disimpan ke Redis.
+
+## Penjelasan permission di preview
+
+Nama **role**, **kategori**, dan **channel** di panel hasil blueprint bisa diklik (ada hint teksnya dan ikon ⓘ). Klik akan membuka modal berisi penjelasan permission-nya dalam bahasa sehari-hari (kamus di `lib/permissionInfo.js`):
+
+- **Role** — daftar permission role tersebut beserta artinya, plus info hoist/mentionable.
+- **Channel** — tipe channel, topik, slowmode, status NSFW, dan tiap overwrite permission (role apa boleh/tidak boleh apa).
+- **Kategori** — daftar isi kategorinya; nama channel di modal bisa diklik lagi untuk lanjut ke detail channel.
 
 ## Alur
 

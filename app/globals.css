@@ -575,3 +575,348 @@ button:disabled {
   text-align: center;
   margin-top: 34px;
 }
+
+/* --- Nama role/kategori/channel yang bisa diklik (buka detail permission) --- */
+
+button.entity-link {
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+button.entity-link:hover {
+  background: none;
+  transform: none;
+  box-shadow: none;
+  text-decoration: underline dotted var(--amber) 1.5px;
+  text-underline-offset: 4px;
+}
+
+.chan-link::after,
+.cat-name.entity-link::after {
+  content: " ⓘ";
+  font-size: 0.72em;
+  color: var(--muted);
+  opacity: 0.65;
+  text-decoration: none;
+}
+
+.chan-link {
+  vertical-align: baseline;
+}
+
+.cat-name.entity-link {
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.01em;
+  margin-bottom: 8px;
+}
+
+.role-chip.entity-link {
+  background: var(--panel-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  padding: 6px 11px 6px 9px;
+  font-family: var(--font-mono), monospace;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--ink-soft);
+  box-shadow: none;
+}
+
+.role-chip.entity-link:hover {
+  background: var(--panel-deep);
+  border-color: var(--amber);
+  text-decoration: none;
+  box-shadow: 2px 2px 0 rgba(0, 0, 0, 0.4);
+}
+
+.role-chip.entity-link::after {
+  content: " ⓘ";
+  font-size: 0.85em;
+  color: var(--muted);
+  opacity: 0.7;
+}
+
+/* --- Kepala langkah 02 sebagai tombol lipat (bagian API key) --- */
+
+.step-head-toggle::after {
+  content: none;
+}
+
+.step-toggle {
+  flex: 1;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  width: 100%;
+  background: none;
+  border: none;
+  box-shadow: none;
+  padding: 0;
+  margin: 0;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+  text-align: left;
+}
+
+.step-toggle:hover:not(:disabled) {
+  background: none;
+  transform: none;
+  box-shadow: none;
+}
+
+.step-toggle .step-title {
+  text-decoration: none;
+}
+
+.step-toggle:hover .step-title {
+  color: var(--amber);
+}
+
+.api-status {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.chev {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1;
+  transition: transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.chev.open {
+  transform: rotate(180deg);
+}
+
+/* Lipatan halus: grid-rows 0fr -> 1fr + fade/slide isi */
+.api-collapsible {
+  display: grid;
+  grid-template-rows: 0fr;
+  visibility: hidden;
+  transition:
+    grid-template-rows 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s linear 0.5s;
+}
+
+.api-collapsible.open {
+  grid-template-rows: 1fr;
+  visibility: visible;
+  transition:
+    grid-template-rows 0.5s cubic-bezier(0.22, 1, 0.36, 1),
+    visibility 0s;
+}
+
+.api-collapsible-inner {
+  overflow: hidden;
+  min-height: 0;
+  opacity: 0;
+  transform: translateY(-8px);
+  transition:
+    opacity 0.3s ease,
+    transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.api-collapsible.open .api-collapsible-inner {
+  opacity: 1;
+  transform: translateY(0);
+  transition-delay: 0.08s;
+}
+
+/* --- Modal detail permission --- */
+
+.modal-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 80;
+  background: rgba(9, 7, 5, 0.74);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+  animation: fade-in 0.18s ease;
+}
+
+.modal-dialog {
+  width: min(580px, 100%);
+  max-height: 84vh;
+  overflow-y: auto;
+  background: var(--panel);
+  border: 1px solid var(--line-strong);
+  border-radius: 3px;
+  box-shadow: 8px 8px 0 rgba(0, 0, 0, 0.45);
+  padding: 24px 26px 28px;
+  animation: dialog-in 0.26s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@keyframes fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes dialog-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 10px;
+}
+
+.modal-kind {
+  font-family: var(--font-mono), monospace;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--amber);
+  border: 1px solid rgba(232, 163, 61, 0.45);
+  border-radius: 2px;
+  padding: 3px 8px 2px;
+}
+
+.modal-close {
+  font-size: 18px;
+  line-height: 1;
+  padding: 6px 12px;
+}
+
+.modal-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  font-size: 23px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.25;
+  word-break: break-word;
+}
+
+.modal-topic {
+  font-style: italic;
+  color: var(--ink-soft);
+  margin: 8px 0 0;
+  font-size: 14px;
+}
+
+.modal-intro {
+  color: var(--muted);
+  font-size: 14px;
+  line-height: 1.65;
+  margin: 12px 0 4px;
+}
+
+.modal-block {
+  margin-top: 22px;
+}
+
+.modal-block h4 {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--ink-soft);
+  margin: 0 0 6px;
+  padding-bottom: 10px;
+  border-bottom: 1px solid var(--line);
+}
+
+.perm-list {
+  display: flex;
+  flex-direction: column;
+}
+
+.perm-row {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding: 10px 2px;
+  border-bottom: 1px solid rgba(242, 233, 216, 0.07);
+}
+
+button.perm-row {
+  width: 100%;
+}
+
+button.perm-row:hover {
+  text-decoration: none;
+}
+
+button.perm-row:hover .perm-name {
+  text-decoration: underline dotted var(--amber) 1.5px;
+  text-underline-offset: 4px;
+}
+
+.perm-name {
+  font-family: var(--font-mono), monospace;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  word-break: break-word;
+}
+
+.perm-name.tone-allow {
+  color: #b7c99a;
+}
+
+.perm-name.tone-deny {
+  color: var(--red-bright);
+}
+
+.perm-desc {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.55;
+}
+
+.perm-empty {
+  font-size: 13.5px;
+  color: var(--muted);
+  line-height: 1.65;
+  margin: 8px 0 0;
+}
+
+@media (max-width: 560px) {
+  .modal-overlay {
+    align-items: flex-end;
+    padding: 12px;
+  }
+
+  .modal-dialog {
+    max-height: 88vh;
+    padding: 20px 18px 24px;
+  }
+}
+
+/* Tombol suara di atas tombol salju */
+.fx-toggle.sfx-toggle {
+  bottom: 62px;
+}
