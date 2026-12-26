@@ -2200,7 +2200,18 @@ export default function ChristmasEffects() {
       ctx.fill();
     }
 
-    function drawFallingGifts(now) {
+    // Menggambar semua kado: yang sudah mendarat di salju dasar (koordinat
+    // dokumen -> layar) lalu yang masih jatuh dengan parasut.
+    function drawGifts(now) {
+      for (const g of landedGifts) {
+        const sy = g.yDoc - window.scrollY;
+        if (sy < -40 || sy > H + 40) continue;
+        ctx.fillStyle = "rgba(96,110,135,0.22)";
+        ctx.beginPath();
+        ctx.ellipse(g.x, sy + 2, g.s * 0.62, 2.6, 0, 0, Math.PI * 2);
+        ctx.fill();
+        drawGiftBox(g.x, sy, g.s, g.color, g.ribbon, true);
+      }
       for (const g of fallingGifts) {
         const sy = g.yDoc - window.scrollY;
         if (sy < -90 || sy > H + 40) continue;
@@ -2336,16 +2347,7 @@ export default function ChristmasEffects() {
       drawDecoratedTree(small ? 46 : 78, groundY + 8, 190 * treeScale, now, 2.3);
       drawDecoratedTree(W - (small ? 46 : 78), groundY + 8, 168 * treeScale, now, 5.1);
 
-      // Kado-kado dari Santa yang sudah mendarat di salju dasar
-      for (const g of landedGifts) {
-        const sy = g.yDoc - window.scrollY;
-        if (sy < -40 || sy > H + 40) continue;
-        ctx.fillStyle = "rgba(96,110,135,0.22)";
-        ctx.beginPath();
-        ctx.ellipse(g.x, sy + 2, g.s * 0.62, 2.6, 0, 0, Math.PI * 2);
-        ctx.fill();
-        drawGiftBox(g.x, sy, g.s, g.color, g.ribbon, true);
-      }
+      // Kado yang mendarat digambar kemudian oleh drawGifts (di depan salju panel).
     }
 
     // ---------------- manusia salju di atas tumpukan salju ----------------
@@ -2628,12 +2630,12 @@ export default function ChristmasEffects() {
       drawMeteors();
       drawFireworks(now);
       drawPageBottomScenery(now);
-      drawFallingGifts(now);
       drawStringLights(now);
       for (const cap of caps) drawCap(cap, now);
       drawSnowman(now);
-      // Santa paling depan di antara elemen dunia: salju yang menumpuk di
-      // panel tidak boleh menutupinya saat ia melintas.
+      // Kado (yang jatuh maupun sudah mendarat) digambar di depan tumpukan
+      // salju; Santa paling depan di antara semua elemen dunia.
+      drawGifts(now);
       drawSanta(now);
       drawFlakes();
       drawChunks();
@@ -2679,6 +2681,12 @@ export default function ChristmasEffects() {
     observer.observe(document.body, { childList: true, subtree: true });
 
     window.addEventListener("resize", resize);
+    // Browser mobile mengubah viewport visual saat toolbar tampil/sembunyi
+    // ketika scroll; samakan ukuran canvas supaya langit (bulan/awan/Santa)
+    // tidak tampak bergeser mengikuti scroll.
+    if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
+      window.visualViewport.addEventListener("resize", resize);
+    }
     window.addEventListener("scroll", queueRefresh, { passive: true });
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     document.addEventListener("mouseleave", onMouseLeave);
@@ -2702,6 +2710,9 @@ export default function ChristmasEffects() {
       cancelAnimationFrame(raf);
       observer.disconnect();
       window.removeEventListener("resize", resize);
+      if (window.visualViewport && typeof window.visualViewport.removeEventListener === "function") {
+        window.visualViewport.removeEventListener("resize", resize);
+      }
       window.removeEventListener("scroll", queueRefresh);
       window.removeEventListener("mousemove", onMouseMove);
       document.removeEventListener("mouseleave", onMouseLeave);
