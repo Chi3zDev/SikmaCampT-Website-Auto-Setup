@@ -4,6 +4,7 @@ import { useState, useMemo, useEffect } from "react";
 import { FONT_STYLES, CONNECTOR_STYLES, applyStyle } from "@/lib/textStyle";
 import { recommendBots } from "@/lib/botRecommendations";
 import { AI_PROVIDERS, getAIProvider } from "@/lib/aiProviders";
+import { describePermission, CHANNEL_TYPE_INFO } from "@/lib/permissionInfo";
 import ChristmasEffects from "@/app/components/ChristmasEffects";
 
 const CUSTOM_MODEL = "__custom__";
@@ -47,6 +48,8 @@ export default function Home() {
   const [rememberKey, setRememberKey] = useState(true);
   const [byokLoaded, setByokLoaded] = useState(false);
   const [lastUsed, setLastUsed] = useState(null);
+  const [apiOpen, setApiOpen] = useState(true);
+  const [detail, setDetail] = useState(null); // modal penjelasan permission
 
   const provider = useMemo(() => getAIProvider(providerId), [providerId]);
   const effectiveModel = modelChoice === CUSTOM_MODEL ? customModel.trim() : modelChoice;
@@ -61,7 +64,10 @@ export default function Home() {
         const p = getAIProvider(saved.providerId);
         if (saved.providerId && AI_PROVIDERS.some((x) => x.id === saved.providerId)) {
           setProviderId(saved.providerId);
-          setModelChoice(saved.modelChoice || p.defaultModel || CUSTOM_MODEL);
+          const savedModel = saved.modelChoice;
+          const modelStillExists =
+            savedModel === CUSTOM_MODEL || (savedModel && p.models.some((m) => m.id === savedModel));
+          setModelChoice(modelStillExists ? savedModel : p.defaultModel || CUSTOM_MODEL);
         }
         if (typeof saved.customModel === "string") setCustomModel(saved.customModel);
         if (typeof saved.customBaseUrl === "string") setCustomBaseUrl(saved.customBaseUrl);
@@ -89,6 +95,115 @@ export default function Home() {
       // abaikan — key tetap dipakai untuk sesi ini saja
     }
   }, [byokLoaded, rememberKey, providerId, modelChoice, customModel, customBaseUrl, apiKey]);
+
+
+  // --- Modal penjelasan permission (klik nama role/kategori/channel) ---
+  useEffect(() => {
+    if (!detail) return;
+    function onKey(e) {
+      if (e.key === "Escape") setDetail(null);
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [detail]);
+
+  function permissionRows(names) {
+    return (names || []).filter(Boolean).map((n) => ({ label: n, text: describePermission(n) }));
+  }
+
+  function openRoleDetail(role) {
+    const traits = [];
+    if (role.hoist) traits.push("role ini tampil terpisah di daftar member (hoist)");
+    if (role.mentionable) traits.push("role ini bisa di-mention memakai @namanya");
+    setDetail({
+      kind: "Role",
+      title: role.name,
+      color: role.color,
+      intro: traits.length
+        ? `Role ini ${traits.join(", ")}. Permission di bawah adalah hal yang bisa dilakukan member dengan role ini di seluruh server, kecuali dioverride di channel tertentu.`
+        : "Permission di bawah adalah hal yang bisa dilakukan member dengan role ini di seluruh server, kecuali dioverride di channel tertentu.",
+      blocks: [
+        {
+          heading: "Permission role ini",
+          rows: permissionRows(role.permissions),
+          empty:
+            "Role ini tidak diberi permission khusus — member hanya bisa melihat dan mengirim pesan standar.",
+        },
+      ],
+    });
+  }
+
+  function openChannelDetail(cat, ch) {
+    const typeInfo = CHANNEL_TYPE_INFO[ch.type] || CHANNEL_TYPE_INFO.text;
+    const blocks = [];
+    const overwrites = ch.permissionOverwrites || [];
+    if (overwrites.length > 0) {
+      const rows = [];
+      for (const ow of overwrites) {
+        for (const perm of ow.allow || [])
+          rows.push({ label: perm, text: describePermission(perm), tone: "allow", prefix: `${ow.role} boleh: ` });
+        for (const perm of ow.deny || [])
+          rows.push({ label: perm, text: describePermission(perm), tone: "deny", prefix: `${ow.role} tidak boleh: ` });
+      }
+      blocks.push({ heading: "Overwrite permission di channel ini", rows });
+    } else {
+      blocks.push({
+        heading: "Overwrite permission",
+        rows: [],
+        empty:
+          "Tidak ada overwrite khusus di channel ini. Semua role diperlakukan sama sesuai permission rolenya masing-masing — channel seperti ini biasanya terbuka (bisa dilihat dan dipakai) semua role.",
+      });
+    }
+    if (ch.slowmode > 0) {
+      blocks.push({
+        heading: "Slowmode",
+        rows: [
+          {
+            label: `Jeda ${ch.slowmode} detik antar pesan`,
+            text: "Member harus menunggu selama ini sebelum bisa mengirim pesan berikutnya di channel ini. Biasanya tidak berlaku untuk role dengan permission ManageMessages atau Administrator.",
+          },
+        ],
+      });
+    }
+    if (ch.nsfw) {
+      blocks.push({
+        heading: "Konten dewasa (NSFW)",
+        rows: [
+          {
+            label: "Ditandai NSFW",
+            text: "Channel ini ditandai berisi konten dewasa, jadi disembunyikan dari member yang belum berumur 18 tahun dan harus dikonfirmasi dulu untuk dibuka.",
+          },
+        ],
+      });
+    }
+    setDetail({ kind: `Channel ${typeInfo.label}`, title: ch.name, intro: typeInfo.desc, topic: ch.topic || "", blocks });
+  }
+
+  function openCategoryDetail(cat) {
+    const channels = cat.channels || [];
+    setDetail({
+      kind: "Kategori",
+      title: cat.name,
+      intro:
+        "Kategori adalah folder pengelompok isi server. Di blueprint ini kategori tidak membawa permission sendiri — permission diatur satu per satu di channel di dalamnya, jadi channel dalam satu kategori tidak otomatis berbagi akses yang sama. Klik nama channel untuk detail permission-nya.",
+      blocks: [
+        {
+          heading: `Isi kategori ini (${channels.length} channel)`,
+          rows: channels.map((ch) => ({
+            label: `${(CHANNEL_TYPE_INFO[ch.type] || CHANNEL_TYPE_INFO.text).label} · ${ch.name}`,
+            text: ch.topic || (CHANNEL_TYPE_INFO[ch.type] || CHANNEL_TYPE_INFO.text).desc,
+            onClick: () => openChannelDetail(cat, ch),
+          })),
+        },
+      ],
+    });
+  }
+
+  function toggleApi() {
+    // Salju yang menumpuk di kepala bagian API key ikut runtuh dan jatuh ke bawah.
+    window.dispatchEvent(new CustomEvent("autosetup:collapse-snow", { detail: { snowId: "api" } }));
+    setApiOpen((v) => !v);
+  }
 
   function handleProviderChange(id) {
     const p = getAIProvider(id);
@@ -228,10 +343,23 @@ export default function Home() {
             {SETUP_MODES.find((m) => m.id === mode)?.desc}
           </p>
 
-          <div className="step-head step-gap">
-            <span className="step-no">02</span>
-            <span className="step-title">API key kamu sendiri</span>
+          <div className="step-head step-gap step-head-toggle">
+            <button
+              type="button"
+              className="step-toggle"
+              data-snow="api"
+              onClick={toggleApi}
+              aria-expanded={apiOpen}
+              title={apiOpen ? "Sembunyikan bagian API key" : "Tampilkan bagian API key"}
+            >
+              <span className="step-no">02</span>
+              <span className="step-title">API key kamu sendiri</span>
+              <span className="api-status">{hasKey ? `${provider.label} · key terisi` : provider.label}</span>
+              <span className={`chev${apiOpen ? " open" : ""}`}>▾</span>
+            </button>
           </div>
+          <div className={`api-collapsible${apiOpen ? " open" : ""}`}>
+            <div className="api-collapsible-inner">
           <p className="hint" style={{ marginTop: 0 }}>
             Website ini <strong>tidak menyediakan API key</strong>. Generate selalu memakai key
             milikmu sendiri, Pilih provider dan modelnya — misalnya ChatGPT (OpenAI) atau Gemini. Key hanya dikirim
@@ -366,6 +494,9 @@ export default function Home() {
             )}
           </div>
 
+            </div>
+          </div>
+
           <div className="step-head step-gap">
             <span className="step-no">03</span>
             <span className="step-title">Deskripsi server</span>
@@ -446,12 +577,22 @@ export default function Home() {
         {config && (
           <div className="panel">
             <p className="section-title">Roles</p>
+            <p className="hint" style={{ marginTop: 0 }}>
+              Klik nama <strong>role</strong>, <strong>kategori</strong>, atau <strong>channel</strong> untuk
+              melihat penjelasan permission yang diberikan blueprint ini.
+            </p>
             <div style={{ marginBottom: 26 }}>
               {(styledConfig.roles || []).map((role, i) => (
-                <span className="role-chip" key={i}>
+                <button
+                  type="button"
+                  className="role-chip entity-link"
+                  key={i}
+                  onClick={() => openRoleDetail(role)}
+                  title="Klik untuk penjelasan permission role ini"
+                >
                   <span className="role-dot" style={{ background: role.color || "#e8a33d" }} />
                   {role.name}
-                </span>
+                </button>
               ))}
               {(!styledConfig.roles || styledConfig.roles.length === 0) && (
                 <span style={{ color: "var(--muted)", fontSize: 13 }}>Tidak ada role diusulkan.</span>
@@ -462,12 +603,26 @@ export default function Home() {
             <ul className="tree">
               {(styledConfig.categories || []).map((cat, i) => (
                 <li key={i}>
-                  <div className="cat-name">{cat.name}</div>
+                  <button
+                  type="button"
+                  className="cat-name entity-link"
+                  onClick={() => openCategoryDetail(cat)}
+                  title="Klik untuk detail kategori ini"
+                >
+                  {cat.name}
+                </button>
                   <ul className="chan-list">
                     {(cat.channels || []).map((ch, j) => (
                       <li key={j}>
                         <span className="type">{CHANNEL_TYPE_LABEL[ch.type] || "#"}</span>
-                        {ch.name}
+                        <button
+                          type="button"
+                          className="entity-link chan-link"
+                          onClick={() => openChannelDetail(cat, ch)}
+                          title="Klik untuk penjelasan permission channel ini"
+                        >
+                          {ch.name}
+                        </button>
                       </li>
                     ))}
                   </ul>
@@ -530,9 +685,77 @@ export default function Home() {
           </div>
         )}
 
+                {detail && (
+          <div className="modal-overlay" onClick={() => setDetail(null)}>
+            <div
+              className="modal-dialog"
+              role="dialog"
+              aria-modal="true"
+              aria-label={`Detail ${detail.title}`}
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="modal-head">
+                <span className="modal-kind">{detail.kind}</span>
+                <button
+                  type="button"
+                  className="ghost small modal-close"
+                  onClick={() => setDetail(null)}
+                  aria-label="Tutup detail"
+                >
+                  ×
+                </button>
+              </div>
+              <div className="modal-title">
+                {detail.color && <span className="role-dot" style={{ background: detail.color }} />}
+                {detail.title}
+              </div>
+              {detail.topic && <p className="modal-topic">“{detail.topic}”</p>}
+              <p className="modal-intro">{detail.intro}</p>
+              {detail.blocks.map((block, bi) => (
+                <div key={bi} className="modal-block">
+                  <h4>{block.heading}</h4>
+                  {block.rows.length > 0 ? (
+                    <div className="perm-list">
+                      {block.rows.map((row, ri) =>
+                        row.onClick ? (
+                          <button
+                            type="button"
+                            key={ri}
+                            className="perm-row entity-link"
+                            onClick={row.onClick}
+                            title="Klik untuk detail channel ini"
+                          >
+                            <span className={`perm-name${row.tone ? ` tone-${row.tone}` : ""}`}>
+                              {row.prefix || ""}
+                              {row.label}
+                            </span>
+                            <span className="perm-desc">{row.text}</span>
+                          </button>
+                        ) : (
+                          <div key={ri} className="perm-row">
+                            <span className={`perm-name${row.tone ? ` tone-${row.tone}` : ""}`}>
+                              {row.prefix || ""}
+                              {row.label}
+                            </span>
+                            <span className="perm-desc">{row.text}</span>
+                          </div>
+                        )
+                      )}
+                    </div>
+                  ) : (
+                    <p className="perm-empty">{block.empty}</p>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         <p className="foot-note">
-          Efek natal: klik layar untuk kembang api. Arahkan kursor ke salju di tepi atas panel untuk
-          melelehkannya; klik saljunya untuk meruntuhkannya.
+          Efek natal: klik layar untuk kembang api, dan dengarkan Santa lewat di atas. Arahkan kursor
+          ke salju di tepi atas panel & tombol untuk melelehkannya; klik saljunya untuk
+          meruntuhkannya. Kalau salju di tombol tumbuh sampai menyentuh teks di atasnya, salju itu
+          runtuh sendiri ke bawah.
         </p>
       </main>
     </>
