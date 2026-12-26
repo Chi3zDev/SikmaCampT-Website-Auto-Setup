@@ -1,11 +1,43 @@
-# Autosetup Web
+# Autosetup Web 🎄
 
-Website AI generator buat bagian pertama dari project autosetup bot: user deskripsiin server Discord yang diinginkan, Gemini generate rancangan (roles + categories + channels) dalam JSON, user konfirmasi, lalu website ngasih **token** sekali-pakai. Token itu nanti dipakai bot Discord lewat command `/autosetup <token>`.
+Website AI generator buat bagian pertama dari project autosetup bot: user deskripsiin server Discord yang diinginkan, AI generate rancangan (roles + categories + channels) dalam JSON, user konfirmasi, lalu website ngasih **token** sekali-pakai. Token itu nanti dipakai bot Discord lewat command `/autosetup <token>`.
+
+> 🎄 **Edisi Natal:** langit malam berbintang + bulan, lampu natal yang bergoyang, kembang api (klik layar buat meledakkan!), dan salju yang benar-benar **menumpuk di atas elemen UI** — bisa meleleh saat kursor diarahkan ke atasnya dan ambruk saat diklik. Semua digambar satu canvas `pointer-events: none` (`app/components/ChristmasEffects.js`), jadi tidak pernah menghalangi klik tombol. Tombol "❄ Salju on/off" di pojok kanan bawah buat mematikan efeknya.
+
+## API key sendiri (BYOK)
+
+Pengunjung bisa memakai **API key miliknya sendiri** lewat panel "🔑 API key AI sendiri" di halaman utama, dengan pilihan provider + model:
+
+| Provider | Server key (env) | Catatan |
+|---|---|---|
+| Gemini (Google AI) | `GEMINI_API_KEY` | default lama |
+| ChatGPT (OpenAI) | `OPENAI_API_KEY` | GPT-4o mini / 4o / 4.1 / o4-mini |
+| Claude (Anthropic) | `ANTHROPIC_API_KEY` | Sonnet / Haiku |
+| Groq | `GROQ_API_KEY` | Llama, DeepSeek distill, Qwen |
+| OpenRouter | `OPENROUTER_API_KEY` | banyak model, satu key |
+| DeepSeek | `DEEPSEEK_API_KEY` | Chat (V3) / Reasoner (R1) |
+| Custom | — (wajib key user) | endpoint OpenAI-compatible apa pun + Base URL sendiri |
+
+Cara kerjanya:
+
+- Key user hanya disimpan di `localStorage` browsernya sendiri (bisa dimatikan lewat checkbox "ingat di browser ini"), dan hanya dikirim ke `POST /api/generate` **saat generate**.
+- Di server, key dipakai sekali buat manggil provider lalu dibuang: **tidak disimpan, tidak masuk Redis/token, tidak ditulis ke log.**
+- Kalau field key dikosongkan, server memakai env key di atas untuk provider yang dipilih (perilaku lama tetap jalan).
+- Daftar provider/model ada di `lib/aiProviders.js` (client & server berbagi file yang sama, tanpa secret). Model di luar preset bisa diketik manual.
+- Base URL custom divalidasi ketat (wajib https, port 443 saja, localhost/IP privat/metadata ditolak) supaya tidak bisa dipakai buat SSRF dari server.
+
+## Fix emoji dobel di channel
+
+Dulu nama channel kadang keluar dobel emoji seperti `📢┃📢-pengumuman`, karena AI menaruh emoji di `name` sekaligus di field `emoji`, lalu website menempelkan lagi. Sudah diperbaiki berlapis:
+
+1. Prompt AI (`lib/prompt.js`) disuruh menaruh emoji **hanya** di field `emoji` (satu saja), `name` tanpa emoji sama sekali.
+2. `sanitizeConfig()` di server membersihkan hasil AI sebelum dikirim ke browser.
+3. `applyStyle()` di `lib/textStyle.js` membersihkan lagi sebelum emoji ditempel sesuai gaya pemisah pilihan user, dan `POST /api/setup` menjalankan `dedupeStyledName()` sebagai pengaman terakhir sebelum config disimpan ke Redis.
 
 ## Alur
 
 ```
-User → isi deskripsi → POST /api/generate → Gemini balikin JSON struktur
+User → isi deskripsi (+ opsional API key sendiri) → POST /api/generate → provider AI pilihan (key user / key server) balikin JSON struktur
 User → preview blueprint → klik konfirmasi → POST /api/setup → simpan config di Redis (TTL 30 menit) → dapat token
 Bot Discord → /autosetup <token> → GET /api/setup/<token> → ambil config (sekali pakai, langsung dihapus) → bot eksekusi ke server
 ```
@@ -24,6 +56,7 @@ Buka http://localhost:3000
 ### Dapetin API keys
 
 - **Gemini API key**: https://aistudio.google.com/apikey — gratis, tinggal login akun Google.
+- **OpenAI / Anthropic / Groq / OpenRouter / DeepSeek**: ambil dari dashboard masing-masing (link resminya ada di dropdown provider di website, dan tercatat sebagai `envKey` per provider di `lib/aiProviders.js`).
 - **Upstash Redis**: https://upstash.com — bikin database Redis gratis (dipakai buat nyimpen config sementara pakai token, otomatis expired). Setelah dibuat, copy `UPSTASH_REDIS_REST_URL` dan `UPSTASH_REDIS_REST_TOKEN` dari dashboard.
 - **AUTOSETUP_BOT_SECRET**: bebas isi string acak (misal generate lewat `openssl rand -hex 32`). Ini buat mastiin cuma bot kamu yang bisa nge-fetch config dari endpoint token, bukan sekadar nebak token orang.
 
@@ -66,4 +99,5 @@ Ini schema yang sama yang bakal dipakai bot Discord nanti buat baca dan eksekusi
 
 - Token cuma valid 30 menit dan otomatis hangus sekali dipakai (dihapus dari Redis setelah bot fetch).
 - Endpoint `/api/setup/<token>` butuh header `x-bot-secret` yang cocok — jadi walau token bocor/ketebak, tanpa secret ini tetap ditolak.
-- Belum ada rate-limiting di `/api/generate` — kalau nanti dipublish luas, tambahin rate limit (misal per-IP) biar kuota Gemini gak jebol.
+- API key BYOK hanya ada di browser pengunjung + transit sekali di `POST /api/generate`. Server tidak menyimpannya dan tidak me-log isinya (error upstream pun dimapping jadi pesan umum per status, tanpa detail key). Konsekuensinya: **server tetap bisa melihat key yang sedang transit** — itu sifat semua proxy BYOK server-side, jadi jelaskan ke pengunjung dan jangan pernah commit/log key apa pun.
+- Masih belum ada rate-limiting di `/api/generate` — kalau nanti dipublish luas, tambahin rate limit (misal per-IP). Mode BYOK mengurangi risiko kuota server jebol, tapi mode server-key tetap butuh rate limit.

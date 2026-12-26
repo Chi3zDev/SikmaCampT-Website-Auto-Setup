@@ -1,8 +1,13 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { FONT_STYLES, CONNECTOR_STYLES, applyStyle } from "@/lib/textStyle";
 import { recommendBots } from "@/lib/botRecommendations";
+import { AI_PROVIDERS, getAIProvider } from "@/lib/aiProviders";
+import ChristmasEffects from "@/app/components/ChristmasEffects";
+
+const CUSTOM_MODEL = "__custom__";
+const BYOK_STORAGE_KEY = "autosetup:byok:v1";
 
 const CHANNEL_TYPE_LABEL = {
   text: "#",
@@ -29,6 +34,71 @@ export default function Home() {
   const [error, setError] = useState("");
   const [copied, setCopied] = useState(false);
 
+  // --- API key sendiri (BYOK) ---
+  // Key disimpan HANYA di localStorage browser ini (kalau user mencentang
+  // "ingat"), dan hanya dikirim ke server saat generate — tidak pernah
+  // disimpan server / ikut ke token.
+  const [providerId, setProviderId] = useState(AI_PROVIDERS[0].id);
+  const [modelChoice, setModelChoice] = useState(AI_PROVIDERS[0].defaultModel);
+  const [customModel, setCustomModel] = useState("");
+  const [customBaseUrl, setCustomBaseUrl] = useState("");
+  const [apiKey, setApiKey] = useState("");
+  const [showKey, setShowKey] = useState(false);
+  const [rememberKey, setRememberKey] = useState(true);
+  const [byokLoaded, setByokLoaded] = useState(false);
+  const [lastUsed, setLastUsed] = useState(null);
+
+  const provider = useMemo(() => getAIProvider(providerId), [providerId]);
+  const effectiveModel = modelChoice === CUSTOM_MODEL ? customModel.trim() : modelChoice;
+
+  useEffect(() => {
+    try {
+      const saved = JSON.parse(window.localStorage.getItem(BYOK_STORAGE_KEY) || "null");
+      if (saved && typeof saved === "object") {
+        const p = getAIProvider(saved.providerId);
+        if (saved.providerId && AI_PROVIDERS.some((x) => x.id === saved.providerId)) {
+          setProviderId(saved.providerId);
+          setModelChoice(saved.modelChoice || p.defaultModel || CUSTOM_MODEL);
+        }
+        if (typeof saved.customModel === "string") setCustomModel(saved.customModel);
+        if (typeof saved.customBaseUrl === "string") setCustomBaseUrl(saved.customBaseUrl);
+        if (typeof saved.apiKey === "string") setApiKey(saved.apiKey);
+        if (typeof saved.rememberKey === "boolean") setRememberKey(saved.rememberKey);
+      }
+    } catch {
+      // localStorage tidak tersedia / isinya rusak — pakai default
+    }
+    setByokLoaded(true);
+  }, []);
+
+  useEffect(() => {
+    if (!byokLoaded) return;
+    try {
+      if (rememberKey) {
+        window.localStorage.setItem(
+          BYOK_STORAGE_KEY,
+          JSON.stringify({ providerId, modelChoice, customModel, customBaseUrl, apiKey, rememberKey })
+        );
+      } else {
+        window.localStorage.removeItem(BYOK_STORAGE_KEY);
+      }
+    } catch {
+      // abaikan — key tetap dipakai untuk sesi ini saja
+    }
+  }, [byokLoaded, rememberKey, providerId, modelChoice, customModel, customBaseUrl, apiKey]);
+
+  function handleProviderChange(id) {
+    const p = getAIProvider(id);
+    setProviderId(id);
+    setLastUsed(null);
+    setModelChoice(p.custom ? CUSTOM_MODEL : p.defaultModel);
+  }
+
+  function handleClearKey() {
+    setApiKey("");
+    setShowKey(false);
+  }
+
   const styledConfig = useMemo(
     () => applyStyle(config, fontStyleId, connectorStyleId),
     [config, fontStyleId, connectorStyleId]
@@ -39,19 +109,44 @@ export default function Home() {
   async function handleGenerate() {
     setError("");
     setToken(null);
+
+    if (provider.custom && !customBaseUrl.trim()) {
+      setError("Buat provider custom, Base URL wajib diisi dulu (contoh: https://api.contoh.com/v1).");
+      return;
+    }
+    if (provider.custom && !effectiveModel) {
+      setError("Buat provider custom, nama model wajib diisi dulu.");
+      return;
+    }
+
     setLoading(true);
     try {
       const res = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ prompt, mode }),
+        body: JSON.stringify({
+          prompt,
+          mode,
+          provider: providerId,
+          model: effectiveModel || undefined,
+          // Provider custom: base URL dari user. Provider lain: server yang menentukan.
+          ...(provider.custom ? { baseUrl: customBaseUrl.trim() } : {}),
+          // Key kosong = server pakai key env-nya sendiri untuk provider itu
+          ...(apiKey.trim() ? { apiKey: apiKey.trim() } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         setError(data.error || "Gagal generate, coba lagi");
         setConfig(null);
+        setLastUsed(null);
       } else {
         setConfig(data.config);
+        setLastUsed({
+          providerLabel: data.providerLabel || provider.label,
+          model: data.model || effectiveModel,
+          usingOwnKey: !!data.usingOwnKey,
+        });
       }
     } catch {
       setError("Gagal menghubungi server");
@@ -91,8 +186,10 @@ export default function Home() {
   }
 
   return (
-    <main className="wrap">
-      <div className="eyebrow">autosetup / blueprint generator</div>
+    <>
+      <ChristmasEffects />
+      <main className="wrap">
+      <div className="eyebrow">🎄 autosetup / blueprint generator — edisi natal ❄</div>
       <h1>Gambar struktur server Discord kamu, biar bot yang bangun.</h1>
       <p className="sub">
         Ceritain server kamu mau kayak gimana. AI bikin rancangan category, channel, dan role-nya.
@@ -119,6 +216,145 @@ export default function Home() {
           {SETUP_MODES.find((m) => m.id === mode)?.desc}
         </p>
 
+        <details className="byok">
+          <summary>
+            🔑 API key AI sendiri (opsional) — {provider.label}
+            {apiKey.trim() ? " • key kamu terisi ✓" : ""}
+          </summary>
+          <div className="byok-body">
+            <p className="hint" style={{ marginTop: 0 }}>
+              Default-nya website memakai API key server. Isi key milikmu sendiri di sini kalau mau
+              kuota &amp; tagihannya dari akunmu — pilih provider dan modelnya, misalnya ChatGPT
+              (OpenAI) atau Gemini. Key hanya dikirim ke server <strong>saat kamu klik generate</strong>,
+              dipakai sekali buat manggil provider pilihanmu, lalu dibuang: tidak disimpan di server,
+              tidak ikut masuk token, dan tidak ditulis ke log.
+            </p>
+
+            <div className="field-grid">
+              <div className="field">
+                <label htmlFor="ai-provider">Provider AI</label>
+                <select
+                  id="ai-provider"
+                  value={providerId}
+                  onChange={(e) => handleProviderChange(e.target.value)}
+                >
+                  {AI_PROVIDERS.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="field">
+                <label htmlFor="ai-model">Model</label>
+                <select
+                  id="ai-model"
+                  value={modelChoice}
+                  onChange={(e) => setModelChoice(e.target.value)}
+                >
+                  {provider.models.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.label}
+                    </option>
+                  ))}
+                  <option value={CUSTOM_MODEL}>Model lain (ketik manual)…</option>
+                </select>
+              </div>
+            </div>
+
+            {modelChoice === CUSTOM_MODEL && (
+              <div className="field">
+                <label htmlFor="ai-custom-model">Nama model manual</label>
+                <input
+                  id="ai-custom-model"
+                  type="text"
+                  placeholder={
+                    provider.custom
+                      ? "Contoh: gpt-4o-mini, llama-3.3-70b-versatile, atau nama model dari provider kamu"
+                      : "Ketik nama model persis dari provider (misal model keluaran terbaru)"
+                  }
+                  value={customModel}
+                  onChange={(e) => setCustomModel(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            )}
+
+            {provider.custom && (
+              <div className="field">
+                <label htmlFor="ai-base-url">Base URL endpoint (OpenAI-compatible)</label>
+                <input
+                  id="ai-base-url"
+                  type="text"
+                  placeholder="https://api.contoh.com/v1"
+                  value={customBaseUrl}
+                  onChange={(e) => setCustomBaseUrl(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <p className="hint" style={{ marginTop: 8 }}>
+                  Wajib https:// dan tanpa port selain 443. Endpoint <code>/chat/completions</code> akan
+                  ditempel otomatis di belakangnya. Alamat localhost/IP privat ditolak server demi keamanan.
+                </p>
+              </div>
+            )}
+
+            <div className="field">
+              <label htmlFor="ai-api-key">API key {provider.label}</label>
+              <div className="key-row">
+                <input
+                  id="ai-api-key"
+                  type={showKey ? "text" : "password"}
+                  placeholder={
+                    provider.envKey
+                      ? `Kosongkan = pakai ${provider.envKey} milik server`
+                      : "Tempel API key kamu di sini"
+                  }
+                  value={apiKey}
+                  onChange={(e) => setApiKey(e.target.value)}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+                <button type="button" className="ghost" onClick={() => setShowKey((v) => !v)}>
+                  {showKey ? "Sembunyikan" : "Lihat"}
+                </button>
+                {apiKey && (
+                  <button type="button" className="ghost" onClick={handleClearKey}>
+                    Hapus
+                  </button>
+                )}
+              </div>
+              <label className="check-row" htmlFor="ai-remember-key">
+                <input
+                  id="ai-remember-key"
+                  type="checkbox"
+                  checked={rememberKey}
+                  onChange={(e) => setRememberKey(e.target.checked)}
+                />
+                <span>
+                  Ingat di browser ini saja (localStorage). Matikan kalau pakai komputer bersama — key
+                  kamu bisa terbaca siapa pun yang membuka browser ini.
+                </span>
+              </label>
+              {provider.getKeyUrl ? (
+                <p className="hint" style={{ marginTop: 8 }}>
+                  Belum punya key? Ambil di{" "}
+                  <a href={provider.getKeyUrl} target="_blank" rel="noopener noreferrer">
+                    {provider.getKeyLabel}
+                  </a>
+                  .
+                </p>
+              ) : (
+                <p className="hint" style={{ marginTop: 8 }}>
+                  Pakai API key dari penyedia endpoint custom kamu sendiri.
+                </p>
+              )}
+            </div>
+          </div>
+        </details>
+
         <label htmlFor="prompt">Deskripsi server</label>
         <textarea
           id="prompt"
@@ -138,6 +374,13 @@ export default function Home() {
           )}
         </div>
         {error && <div className="error">{error}</div>}
+        {lastUsed && (
+          <p className="hint">
+            Blueprint terakhir dibuat pakai <strong>{lastUsed.providerLabel}</strong> •{" "}
+            <code>{lastUsed.model}</code>
+            {lastUsed.usingOwnKey ? " • API key kamu sendiri" : " • API key server"}
+          </p>
+        )}
       </div>
 
       {config && (
@@ -270,6 +513,12 @@ export default function Home() {
           </p>
         </div>
       )}
-    </main>
+
+      <p className="hint" style={{ textAlign: "center", marginTop: 28 }}>
+        🎄 Selamat Natal! Klik layar buat kembang api 🎆, arahkan kursor ke tumpukan salju di atas
+        tombol/panel buat melelehkannya, dan klik saljunya buat meruntuhkannya. ❄
+      </p>
+      </main>
+    </>
   );
 }

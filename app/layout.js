@@ -14,8 +14,12 @@ const mono = JetBrains_Mono({
 });
 
 export const metadata = {
-  title: "Autosetup — Blueprint server Discord pakai AI",
+  title: "Autosetup 🎄 — Blueprint server Discord pakai AI",
   description: "Deskripsikan server Discord kamu, AI gambar blueprint-nya, bot yang bangun.",
+};
+
+export const viewport = {
+  themeColor: "#071224",
 };
 
 export default function RootLayout({ children }) {
