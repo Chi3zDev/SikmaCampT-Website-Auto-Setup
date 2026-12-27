@@ -1,4 +1,6 @@
 // Status setup live per token — dipakai panel token di website.
+// Disimpan sebagai kolom jsonb `status` pada baris token di Supabase
+// (tabel autosetup_tokens, lihat lib/tokenStore.js).
 //
 // GET  /api/setup/[token]/status  — dibaca browser pemilik token (token
 //      adalah kredensialnya, sama seperti token-box yang ditampilkan).
@@ -10,23 +12,11 @@
 //      error wajib untuk state "failed". Status final (done/failed) tidak
 //      bisa ditimpa lagi (409).
 
-import { redis, TOKEN_TTL_SECONDS } from "@/lib/redis";
+import { getStatus, updateStatus } from "@/lib/tokenStore";
 
 const TERMINAL_STATES = new Set(["done", "failed"]);
 const ALLOWED_STATES = new Set(["running", "done", "failed"]);
-
-function statusKey(token) {
-  return `autosetup:${token}:status`;
-}
-
-function parseStatus(raw) {
-  if (!raw) return null;
-  try {
-    return typeof raw === "string" ? JSON.parse(raw) : raw;
-  } catch {
-    return null;
-  }
-}
+const STORE_ERROR = "Penyimpanan token sedang bermasalah di server. Coba lagi sebentar lagi.";
 
 function cleanCount(v) {
   return Number.isFinite(v) ? Math.max(0, Math.floor(v)) : undefined;
@@ -38,7 +28,14 @@ export async function GET(req, { params }) {
     return Response.json({ error: "Token tidak valid" }, { status: 400 });
   }
 
-  const status = parseStatus(await redis.get(statusKey(token)));
+  let status;
+  try {
+    status = await getStatus(token);
+  } catch (err) {
+    console.error("Gagal membaca status token dari Supabase:", err);
+    return Response.json({ error: STORE_ERROR }, { status: 502 });
+  }
+
   if (!status) {
     return Response.json(
       { error: "Status token tidak ditemukan atau sudah kedaluwarsa" },
@@ -84,8 +81,19 @@ export async function POST(req, { params }) {
     return Response.json({ error: 'state "failed" wajib menyertakan field error' }, { status: 400 });
   }
 
-  const key = statusKey(token);
-  const existing = parseStatus(await redis.get(key));
+  let existing;
+  try {
+    existing = await getStatus(token);
+  } catch (err) {
+    console.error("Gagal membaca status token dari Supabase:", err);
+    return Response.json({ error: STORE_ERROR }, { status: 502 });
+  }
+  if (!existing) {
+    return Response.json(
+      { error: "Status token tidak ditemukan atau sudah kedaluwarsa" },
+      { status: 404 }
+    );
+  }
   if (TERMINAL_STATES.has(existing?.state)) {
     return Response.json({ error: "Status sudah final" }, { status: 409 });
   }
@@ -110,6 +118,17 @@ export async function POST(req, { params }) {
     ...(errorText ? { error: errorText } : {}),
   };
 
-  await redis.set(key, JSON.stringify(next), { ex: TOKEN_TTL_SECONDS });
+  try {
+    const updated = await updateStatus(token, next);
+    if (!updated) {
+      return Response.json(
+        { error: "Status token tidak ditemukan atau sudah kedaluwarsa" },
+        { status: 404 }
+      );
+    }
+  } catch (err) {
+    console.error("Gagal menulis status token ke Supabase:", err);
+    return Response.json({ error: STORE_ERROR }, { status: 502 });
+  }
   return Response.json({ ok: true, status: next });
 }
