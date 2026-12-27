@@ -23,26 +23,10 @@ export const data = new SlashCommandBuilder()
   );
 
 export async function execute(interaction) {
-  if (!interaction.guild) {
-    return interaction.reply({
-      content: "Command ini hanya bisa dipakai di dalam server (guild).",
-      ephemeral: true,
-    });
-  }
-
-  // Boleh jalan kalau salah satu: owner bot (OWNER_IDS — buat uji/debug di
-  // server mana pun) ATAU member server ini yang punya permission
-  // Manage Server. Ini model self-serve untuk bot publik: pemilik server
-  // yang mengundang bot ini ke servernyalah yang menjalankan setup-nya
-  // sendiri, bukan owner bot yang harus datang ke tiap server.
   const ownerIds = (process.env.OWNER_IDS || "").split(",").map((id) => id.trim()).filter(Boolean);
-  const isOwner = ownerIds.includes(interaction.user.id);
-  const canManageServer =
-    interaction.memberPermissions?.has(PermissionFlagsBits.ManageGuild) ?? false;
-  if (!isOwner && !canManageServer) {
+  if (!ownerIds.includes(interaction.user.id)) {
     return interaction.reply({
-      content:
-        "Command ini hanya bisa dipakai pemilik bot atau member dengan permission **Manage Server** di server ini.",
+      content: "Command ini cuma bisa dipakai sama owner bot.",
       ephemeral: true,
     });
   }
