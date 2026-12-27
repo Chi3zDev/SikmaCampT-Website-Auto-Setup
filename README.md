@@ -78,6 +78,53 @@ Buka http://localhost:3000
 - **Upstash Redis**: https://upstash.com — bikin database Redis gratis (dipakai buat nyimpen config sementara pakai token, otomatis expired). Setelah dibuat, copy `UPSTASH_REDIS_REST_URL` dan `UPSTASH_REDIS_REST_TOKEN` dari dashboard.
 - **AUTOSETUP_BOT_SECRET**: bebas isi string acak (misal generate lewat `openssl rand -hex 32`). Ini buat mastiin cuma bot kamu yang bisa nge-fetch config dari endpoint token, bukan sekadar nebak token orang.
 
+## Menjalankan bot Discord (hosting)
+
+Website di Vercel tidak bisa menjalankan bot ini: bot `discord.js` harus **menyala terus** memegang koneksi WebSocket ke Discord, sedangkan Vercel itu serverless (proses mati setelah request selesai). Bot jalan dari `index.js` (`npm run bot`), command `/autosetup` ada di `commands/autosetup.js`, eksekusinya di `lib/executor.js`.
+
+Setel variabel berikut sebagai environment variables di panel hosting (jangan commit `.env` — file itu sudah masuk `.gitignore`; contoh lengkapnya di `.env.example`):
+
+| Variabel | Isi |
+|---|---|
+| `DISCORD_TOKEN` | Token bot dari Discord Developer Portal → Bot |
+| `CLIENT_ID` | Application ID (Portal → General Information) |
+| `AUTOSETUP_WEB_URL` | URL publik website, mis. `https://autosetup.sikmacamp.web.id` |
+| `AUTOSETUP_BOT_SECRET` | String acak panjang, **harus sama persis** dengan yang di Vercel |
+| `OWNER_IDS` | ID user Discord kamu (pisah koma) — selalu boleh menjalankan command di server mana pun |
+| `GUILD_ID` | Opsional — kalau diisi, command hanya terdaftar di guild ini (langsung aktif); kalau kosong terdaftar global (bisa delay ±1 jam menyebar) |
+
+Undang bot ke server tujuan (ganti `CLIENT_ID`; permission di bawah = Manage Channels + Manage Roles + View Channel):
+
+```
+https://discord.com/oauth2/authorize?client_id=CLIENT_ID&permissions=268451496&scope=bot+applications.commands
+```
+
+Pastikan **role bot berada di atas** role-role yang akan dibuat/diatur (hierarki Discord) — kalau tidak, pembuatan role/overwrite ditolak. Paling simpel: beri bot permission Administrator saat invite, atau naikkan posisi role bot di Settings → Roles.
+
+Yang boleh menjalankan `/autosetup`: **owner bot** (`OWNER_IDS`) atau member server tersebut dengan permission **Manage Server**. Jadi pengguna cukup mengundang bot ke servernya lalu menjalankan `/autosetup token:…` sendiri.
+
+### Opsi hosting
+
+1. **Discloud** (khusus bot Discord, paling simpel) — zip **tanpa** `node_modules` & `.git`, isinya di root zip: `index.js`, folder `commands/`, folder `lib/`, `package.json`, `discloud.config` (sudah ada di repo: `TYPE=bot`, `MAIN=index.js`, `RAM=256`). Upload dari dashboard/CLI, set env variables di panel hosting (lebih aman daripada `.env` di dalam zip). Biaya mulai ±US$2/bulan (pool RAM dibagi antar-bot). **Penting:** satu token bot hanya boleh jalan dari **satu** tempat — dua instance aktif dengan token sama membuat setiap command dibalas dua kali.
+2. **Oracle Cloud Always Free** (gratis 24/7, perlu kartu untuk verifikasi + urus Linux sendiri):
+   ```bash
+   sudo apt update && sudo apt install -y nodejs npm git
+   git clone <url-repo> autosetup && cd autosetup
+   npm install
+   cp .env.example .env   # isi nilainya
+   chmod 600 .env
+   npm install -g pm2
+   pm2 start ecosystem.config.cjs && pm2 save && pm2 startup
+   ```
+   Catatan: instance Always Free bisa direclaim Oracle kalau terdeteksi idle berhari-hari — shape AMD micro yang kecil biasanya lebih aman daripada ARM besar yang kosong.
+3. **Railway** — deploy dari GitHub, jalankan sebagai **worker** `npm run bot` (tanpa port), env di dashboard. Trial US$5 selama 30 hari; sesudahnya kredit Free hanya US$1/bulan, padahal bot 24/7 biasanya butuh ±US$2 memori — praktisnya perlu Hobby US$5/bulan.
+4. **Render** — free web service-nya spin-down saat idle sehingga **tidak cocok** untuk bot; perlu background worker (mulai ±US$7/bulan).
+5. **Gratis tanpa kartu** — layanan bot-hosting gratisan (mis. bot-hosting.net: RAM kecil, harus diperbarui manual dari dashboard tiap beberapa hari) sebagai jalan tengah sambil menunggu opsi berbayar.
+
+Keamanan: token bot hanya di env hosting, jangan pernah di-commit atau ditempel ke situs pihak ketiga mana pun. Kalau bocor, reset langsung di Developer Portal.
+
+Alternatif jangka panjang: rombak bot jadi **HTTP Interactions Endpoint** (Discord memanggil URL HTTPS situs, situs memverifikasi signature Ed25519) supaya bot bisa ikut jalan di Vercel tanpa hosting terpisah. Itu refactor besar karena `lib/executor.js` sekarang memakai objek guild discord.js — belum dikerjakan.
+
 ## Deploy ke Vercel
 
 1. Push folder ini ke repo GitHub.
