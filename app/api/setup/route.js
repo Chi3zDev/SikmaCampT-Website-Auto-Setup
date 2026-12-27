@@ -1,5 +1,5 @@
 import { nanoid } from "nanoid";
-import { redis, TOKEN_TTL_SECONDS } from "@/lib/redis";
+import { createToken, TOKEN_TTL_SECONDS } from "@/lib/tokenStore";
 import { validateConfig } from "@/lib/prompt";
 import { dedupeStyledName } from "@/lib/textStyle";
 
@@ -38,29 +38,15 @@ export async function POST(req) {
   const token = nanoid(10);
 
   try {
-    await redis.set(`autosetup:${token}`, JSON.stringify(config), {
-      ex: TOKEN_TTL_SECONDS,
-    });
+    // Config + status awal ("waiting") tersimpan atomik dalam satu baris
+    // di Supabase — tidak ada lagi penulisan kedua yang bisa gagal di tengah.
+    await createToken(token, config);
   } catch (err) {
-    console.error("Gagal menyimpan config token ke Redis:", err);
+    console.error("Gagal menyimpan token ke Supabase:", err);
     return Response.json(
       { error: "Penyimpanan token sedang bermasalah di server. Coba lagi sebentar lagi." },
       { status: 502 }
     );
-  }
-
-  // Status awal untuk panel token di website (status setup live). Bot akan
-  // memperbaruinya lewat POST /api/setup/[token]/status saat setup berjalan.
-  // Best-effort: kegagalan menulis status TIDAK boleh menggagalkan token —
-  // status hanya informatif, sedangkan token adalah jalur kritisnya.
-  try {
-    await redis.set(
-      `autosetup:${token}:status`,
-      JSON.stringify({ state: "waiting", createdAt: Date.now(), updatedAt: Date.now() }),
-      { ex: TOKEN_TTL_SECONDS }
-    );
-  } catch (err) {
-    console.error("Gagal menulis status awal token:", err);
   }
 
   return Response.json({

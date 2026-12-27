@@ -24,7 +24,7 @@ Cara kerjanya:
 
 - Tombol **Generate** tidak aktif sampai API key (dan, untuk provider custom, Base URL + nama model) terisi. Di server, request tanpa key langsung ditolak `400` — tidak ada fallback ke env apa pun.
 - Key user hanya disimpan di `localStorage` browsernya sendiri (bisa dimatikan lewat checkbox "ingat di browser ini"), dan hanya dikirim ke `POST /api/generate` **saat generate**.
-- Di server, key dipakai sekali buat manggil provider lalu dibuang: **tidak disimpan, tidak masuk Redis/token, tidak ditulis ke log.**
+- Di server, key dipakai sekali buat manggil provider lalu dibuang: **tidak disimpan, tidak masuk penyimpanan token, tidak ditulis ke log.**
 - Daftar provider/model ada di `lib/aiProviders.js` (client & server berbagi file yang sama, tanpa secret), diperbarui per **26 Desember 2026** mengikuti katalog resmi tiap provider. Model lama yang sudah retired otomatis diarahkan ke pengganti resminya (`replacementForRetiredModel`), jadi pengguna lama tidak error. Model di luar preset bisa diketik manual.
 - Base URL custom divalidasi ketat (wajib https, port 443 saja, localhost/IP privat/metadata ditolak) supaya tidak bisa dipakai buat SSRF dari server.
 
@@ -34,7 +34,7 @@ Dulu nama channel kadang keluar dobel emoji seperti `📢┃📢-pengumuman`, ka
 
 1. Prompt AI (`lib/prompt.js`) disuruh menaruh emoji **hanya** di field `emoji` (satu saja), `name` tanpa emoji sama sekali.
 2. `sanitizeConfig()` di server membersihkan hasil AI sebelum dikirim ke browser.
-3. `applyStyle()` di `lib/textStyle.js` membersihkan lagi sebelum emoji ditempel sesuai gaya pemisah pilihan user, dan `POST /api/setup` menjalankan `dedupeStyledName()` sebagai pengaman terakhir sebelum config disimpan ke Redis.
+3. `applyStyle()` di `lib/textStyle.js` membersihkan lagi sebelum emoji ditempel sesuai gaya pemisah pilihan user, dan `POST /api/setup` menjalankan `dedupeStyledName()` sebagai pengaman terakhir sebelum config disimpan ke Supabase.
 
 ## Penjelasan permission di preview
 
@@ -73,7 +73,7 @@ Di sisi bot: panggil `done` setelah build selesai dengan ringkasan dari executor
 
 ```
 User → isi deskripsi + API key sendiri (wajib) → POST /api/generate → provider AI pilihan user (pakai key user) balikin JSON struktur
-User → preview blueprint → klik konfirmasi → POST /api/setup → simpan config di Redis (TTL 30 menit) → dapat token
+User → preview blueprint → klik konfirmasi → POST /api/setup → simpan config di Supabase (TTL 30 menit) → dapat token
 Bot Discord → /autosetup <token> → GET /api/setup/<token> → ambil config (sekali pakai, langsung dihapus) → bot eksekusi ke server
 ```
 
@@ -82,7 +82,7 @@ Bot Discord → /autosetup <token> → GET /api/setup/<token> → ambil config (
 ```bash
 npm install
 cp .env.example .env.local
-# isi UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN, AUTOSETUP_BOT_SECRET
+# isi SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, AUTOSETUP_BOT_SECRET
 # (API key AI TIDAK perlu diset di server — pengguna wajib bawa key sendiri)
 npm run dev
 ```
@@ -93,14 +93,14 @@ Buka http://localhost:3000
 
 - **Gemini API key**: https://aistudio.google.com/apikey — gratis, tinggal login akun Google.
 - **OpenAI / Anthropic / Groq / OpenRouter / DeepSeek**: ambil dari dashboard masing-masing (link resmi per provider ada di halaman utama, sudah tertera di `lib/aiProviders.js`).
-- **Upstash Redis**: https://upstash.com — bikin database Redis gratis (dipakai buat nyimpen config sementara pakai token, otomatis expired). Setelah dibuat, copy `UPSTASH_REDIS_REST_URL` dan `UPSTASH_REDIS_REST_TOKEN` dari dashboard.
+- **Supabase**: https://supabase.com — bikin project Postgres gratis, lalu buat tabel `autosetup_tokens` (kolom: `token` text PK, `config` jsonb, `status` jsonb, `consumed_at` timestamptz, `created_at` timestamptz, `expires_at` timestamptz) dengan RLS aktif tanpa policy publik — hanya server yang bisa akses pakai service role key. Tabel ini nyimpen config sementara pakai token (TTL 30 menit, baris kedaluwarsa dibersihkan berkala). Copy `SUPABASE_URL` dan `SUPABASE_SERVICE_ROLE_KEY` (rahasia, server-only) dari dashboard project.
 - **AUTOSETUP_BOT_SECRET**: bebas isi string acak (misal generate lewat `openssl rand -hex 32`). Ini buat mastiin cuma bot kamu yang bisa nge-fetch config dari endpoint token, bukan sekadar nebak token orang.
 
 ## Deploy ke Vercel
 
 1. Push folder ini ke repo GitHub.
 2. Import project di https://vercel.com/new.
-3. Di tab **Environment Variables**, masukin variabel dari `.env.example` (`UPSTASH_REDIS_REST_URL`, `UPSTASH_REDIS_REST_TOKEN`, `AUTOSETUP_BOT_SECRET`, `AUTOSETUP_WEB_URL`). **Tidak ada API key AI yang perlu diset di server.**
+3. Di tab **Environment Variables**, masukin variabel dari `.env.example` (`SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`, `AUTOSETUP_BOT_SECRET`, `AUTOSETUP_WEB_URL`). **Tidak ada API key AI yang perlu diset di server.**
 4. Deploy. Vercel otomatis detect Next.js.
 
 Setelah deploy, endpoint yang dipakai bot adalah:
@@ -133,7 +133,7 @@ Ini schema yang sama yang bakal dipakai bot Discord nanti buat baca dan eksekusi
 
 ## Catatan keamanan
 
-- Token cuma valid 30 menit dan otomatis hangus sekali dipakai (dihapus dari Redis setelah bot fetch).
+- Token cuma valid 30 menit dan otomatis hangus sekali dipakai (ditandai terpakai di Supabase setelah bot fetch).
 - Endpoint `/api/setup/<token>` butuh header `x-bot-secret` yang cocok — jadi walau token bocor/ketebak, tanpa secret ini tetap ditolak.
 - API key pengguna hanya ada di browser pengunjung + transit sekali di `POST /api/generate`. Server tidak menyimpannya dan tidak me-log isinya (error upstream pun dimapping jadi pesan umum per status, tanpa detail key). Konsekuensinya: **server tetap bisa melihat key yang sedang transit** — itu sifat semua proxy BYOK server-side, jadi jelaskan ke pengunjung dan jangan pernah commit/log key apa pun.
 - Belum ada rate-limiting di `/api/generate` — kalau nanti dipublish luas, tambahin rate limit (misal per-IP) biar endpoint ini tidak disalahgunakan sebagai proxy gratis buat numpang lewat key orang lain.
