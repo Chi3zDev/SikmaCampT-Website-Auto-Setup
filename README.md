@@ -44,6 +44,13 @@ Nama **role**, **kategori**, dan **channel** di panel hasil blueprint bisa dikli
 - **Channel** — tipe channel, topik, slowmode, status NSFW, dan tiap overwrite permission (role apa boleh/tidak boleh apa).
 - **Kategori** — daftar isi kategorinya; nama channel di modal bisa diklik lagi untuk lanjut ke detail channel.
 
+## Edit blueprint, export/import JSON, dan contoh prompt
+
+- Hasil generate bisa **diubah** sebelum token dibuat: klik tombol **Edit** di panel hasil, lalu ganti nama role/kategori/channel, warna role, tipe channel, tambah/hapus item (batas: 20 role, 40 channel). Gaya font & pemisah emoji tetap diterapkan otomatis di mode **Pratinjau**.
+- Panel hasil punya dua mode tampilan: **Kartu** (chip role + daftar kategori) dan **Pohon** (outline kategori → channel, lalu role) — klik nama tetap membuka penjelasan permission.
+- **Unduh JSON** mengunduh blueprint (config mentah + metadata) sebagai file `blueprint-autosetup.json`. **Impor JSON** di langkah 03 memuat file tersebut (atau file blueprint sejenis) tanpa generate — tanpa API key. Normalisasi & batas jumlahnya ada di `lib/blueprint.js`.
+- Chip contoh prompt di langkah 03 mengisi deskripsi server dengan satu klik.
+
 ## Alur
 
 ```

@@ -888,3 +888,203 @@ button.perm-row:hover .perm-name {
   }
 }
 
+
+/* --- Panel hasil: toolbar pratinjau/edit & label mini --- */
+.panel-toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  align-items: center;
+  margin-bottom: 16px;
+}
+
+.panel-toolbar .btn-row {
+  margin-top: 0;
+}
+
+.mini-label {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+  color: var(--muted);
+  margin: 18px 0 10px;
+}
+
+/* --- Chip contoh prompt (langkah 03) --- */
+.prompt-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-top: 12px;
+}
+
+.prompt-chips-label {
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.prompt-chip {
+  padding: 8px 12px;
+  font-size: 12.5px;
+  font-weight: 600;
+  background: transparent;
+  border: 1px dashed var(--line-strong);
+  color: var(--ink-soft);
+  box-shadow: none;
+}
+
+.prompt-chip:hover {
+  border-color: var(--amber);
+  color: var(--ink);
+  transform: none;
+  box-shadow: none;
+}
+
+/* --- Notice sukses (impor/export) --- */
+.notice {
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--amber);
+  background: var(--panel-deep);
+  color: var(--ink-soft);
+  font-size: 13.5px;
+  line-height: 1.55;
+  padding: 12px 14px;
+  margin-top: 14px;
+  border-radius: 2px;
+}
+
+/* --- Editor blueprint (mode Edit di panel hasil) --- */
+.editor .edit-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+  flex-wrap: wrap;
+}
+
+.editor .edit-row input[type="text"],
+.editor .edit-row select {
+  width: auto;
+}
+
+.editor .edit-name {
+  flex: 1 1 160px;
+  min-width: 0;
+  padding: 9px 11px;
+  font-size: 14px;
+}
+
+.editor .edit-cat-name {
+  font-weight: 700;
+}
+
+.editor .edit-cat {
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--panel-deep);
+  padding: 12px;
+  margin-bottom: 12px;
+}
+
+.editor .edit-chan-row {
+  padding-left: 16px;
+}
+
+.editor .color-input {
+  width: 46px;
+  height: 40px;
+  padding: 3px;
+  background: var(--panel-deep);
+  border: 1px solid var(--line-strong);
+  border-radius: 2px;
+  cursor: pointer;
+  flex: none;
+}
+
+.editor .emoji-input {
+  width: 70px;
+  flex: none;
+  text-align: center;
+  padding: 9px 6px;
+  font-size: 14px;
+}
+
+.editor .type-select {
+  width: 132px;
+  flex: none;
+  padding: 9px 8px;
+  font-size: 13px;
+}
+
+.editor .danger-text {
+  color: var(--danger);
+}
+
+.editor button.small {
+  flex: none;
+}
+
+/* --- Pratinjau pohon (mode Pohon di panel hasil) --- */
+.treeview .tv-cat {
+  margin-bottom: 16px;
+}
+
+.treeview .tv-folder {
+  color: var(--amber);
+  margin-right: 4px;
+}
+
+.treeview .tv-count {
+  font-family: var(--font-mono), monospace;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-left: 8px;
+  letter-spacing: 0.08em;
+}
+
+.treeview .tv-channels {
+  list-style: none;
+  margin: 6px 0 0 6px;
+  padding: 0 0 0 16px;
+  border-left: 1px dashed var(--line-strong);
+}
+
+.treeview .tv-channels li {
+  display: flex;
+  gap: 8px;
+  align-items: baseline;
+  flex-wrap: wrap;
+  padding: 3px 0;
+  font-family: var(--font-mono), monospace;
+  font-size: 13px;
+  color: var(--muted);
+}
+
+.treeview .tv-channels .type {
+  color: var(--amber);
+}
+
+.treeview .tv-topic {
+  color: var(--muted);
+  font-size: 12px;
+}
+
+.treeview .tv-roles {
+  border-top: 1px solid var(--line);
+  margin-top: 6px;
+  padding-top: 2px;
+}
+
+@media (max-width: 560px) {
+  .editor .type-select {
+    width: 112px;
+  }
+
+  .editor .emoji-input {
+    width: 58px;
+  }
+}

@@ -1,10 +1,16 @@
 "use client";
 
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { FONT_STYLES, CONNECTOR_STYLES, applyStyle } from "@/lib/textStyle";
 import { recommendBots } from "@/lib/botRecommendations";
 import { AI_PROVIDERS, getAIProvider } from "@/lib/aiProviders";
 import { describePermission, CHANNEL_TYPE_INFO } from "@/lib/permissionInfo";
+import {
+  BLUEPRINT_LIMITS,
+  normalizeBlueprintConfig,
+  buildBlueprintExport,
+  findBlueprintNameErrors,
+} from "@/lib/blueprint";
 import ChristmasEffects from "@/app/components/ChristmasEffects";
 
 const CUSTOM_MODEL = "__custom__";
@@ -22,10 +28,44 @@ const SETUP_MODES = [
   { id: "full", label: "Full", desc: "Tambah permission per-channel, slowmode, dan channel privat otomatis." },
 ];
 
+// Chip contoh prompt di langkah 03 — klik untuk mengisi deskripsi.
+const EXAMPLE_PROMPTS = [
+  {
+    label: "Komunitas Minecraft",
+    prompt:
+      "Server komunitas Minecraft survival RPG, ada tim moderator, channel trading, event mingguan, dan showcase build pemain.",
+  },
+  {
+    label: "Kelas pemrograman",
+    prompt:
+      "Server belajar pemrograman buat pemula, ada kelas per bahasa, ruang diskusi, latihan, dan showcase proyek member.",
+  },
+  {
+    label: "Gaming mabar",
+    prompt:
+      "Komunitas gaming santai buat mabar Valorant dan Mobile Legends, ada channel cari tim, clip highlights, dan info turnamen kecil.",
+  },
+  {
+    label: "Toko online",
+    prompt:
+      "Server jualan toko aksesoris HP, ada katalog produk, testimoni, cara order, dan pengumuman promo.",
+  },
+  {
+    label: "Fotografi",
+    prompt:
+      "Komunitas fotografi dan videografi, ada galeri karya, kritik foto, tantangan mingguan, dan tips editing.",
+  },
+  {
+    label: "Les matematika",
+    prompt:
+      "Server les matematika online, ada materi per bab, latihan soal, dan ruang tanya jawab.",
+  },
+];
+
 export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [mode, setMode] = useState("basic");
-  const [config, setConfig] = useState(null); // config mentah dari AI, gak berubah
+  const [config, setConfig] = useState(null); // config mentah (AI / impor) — bisa diedit user; gaya diterapkan via styledConfig
   const [fontStyleId, setFontStyleId] = useState("normal");
   const [connectorStyleId, setConnectorStyleId] = useState("none");
   const [token, setToken] = useState(null);
@@ -50,6 +90,10 @@ export default function Home() {
   const [lastUsed, setLastUsed] = useState(null);
   const [apiOpen, setApiOpen] = useState(true);
   const [detail, setDetail] = useState(null); // modal penjelasan permission
+  const [viewMode, setViewMode] = useState("preview"); // panel hasil: "preview" | "edit"
+  const [treeView, setTreeView] = useState(false); // pratinjau: false = kartu, true = pohon
+  const [notice, setNotice] = useState("");
+  const fileInputRef = useRef(null);
 
   const provider = useMemo(() => getAIProvider(providerId), [providerId]);
   const effectiveModel = modelChoice === CUSTOM_MODEL ? customModel.trim() : modelChoice;
@@ -222,6 +266,60 @@ export default function Home() {
     [config, fontStyleId, connectorStyleId]
   );
 
+  const roleCount = config?.roles?.length || 0;
+  const channelTotal = (config?.categories || []).reduce(
+    (n, c) => n + (c.channels?.length || 0),
+    0
+  );
+
+  // --- Mode Edit: ubah config mentah lewat clone (state tetap immutable) ---
+  // Token lama otomatis tidak berlaku lagi untuk tampilan: config berubah,
+  // jadi panel token disembunyikan sampai user membuat token baru.
+  function mutateConfig(fn) {
+    setConfig((prev) => {
+      if (!prev) return prev;
+      const draft = JSON.parse(JSON.stringify(prev));
+      draft.roles = Array.isArray(draft.roles) ? draft.roles : [];
+      draft.categories = Array.isArray(draft.categories) ? draft.categories : [];
+      for (const cat of draft.categories) {
+        cat.channels = Array.isArray(cat.channels) ? cat.channels : [];
+      }
+      fn(draft);
+      return draft;
+    });
+    setToken(null);
+    setNotice("");
+  }
+  const updRole = (i, patch) => mutateConfig((c) => Object.assign(c.roles[i], patch));
+  const delRole = (i) => mutateConfig((c) => c.roles.splice(i, 1));
+  const addRole = () =>
+    mutateConfig((c) =>
+      c.roles.push({
+        name: "Role baru",
+        color: "#e8a33d",
+        hoist: false,
+        mentionable: false,
+        permissions: [],
+      })
+    );
+  const updCat = (i, patch) => mutateConfig((c) => Object.assign(c.categories[i], patch));
+  const delCat = (i) => mutateConfig((c) => c.categories.splice(i, 1));
+  const addCat = () =>
+    mutateConfig((c) =>
+      c.categories.push({
+        name: "Kategori baru",
+        channels: [{ name: "channel-baru", type: "text", topic: "", emoji: "" }],
+      })
+    );
+  const updChan = (ci, hi, patch) =>
+    mutateConfig((c) => Object.assign(c.categories[ci].channels[hi], patch));
+  const delChan = (ci, hi) => mutateConfig((c) => c.categories[ci].channels.splice(hi, 1));
+  const addChan = (ci) =>
+    mutateConfig((c) =>
+      c.categories[ci].channels.push({ name: "channel-baru", type: "text", topic: "", emoji: "" })
+    );
+  const isHexColor = (v) => typeof v === "string" && /^#[0-9a-fA-F]{6}$/.test(v);
+
   const recommendedBots = useMemo(() => (config ? recommendBots(prompt) : []), [config, prompt]);
 
   async function handleGenerate() {
@@ -265,6 +363,9 @@ export default function Home() {
         setLastUsed(null);
       } else {
         setConfig(data.config);
+        setViewMode("preview");
+        setTreeView(false);
+        setNotice("");
         setLastUsed({
           providerLabel: data.providerLabel || provider.label,
           model: data.model || effectiveModel,
@@ -279,6 +380,12 @@ export default function Home() {
 
   async function handleConfirm() {
     setError("");
+    setNotice("");
+    const nameError = findBlueprintNameErrors(config);
+    if (nameError) {
+      setError(nameError);
+      return;
+    }
     setConfirming(true);
     try {
       const res = await fetch("/api/setup", {
@@ -305,6 +412,51 @@ export default function Home() {
     navigator.clipboard?.writeText(token);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);
+  }
+
+  function handleExport() {
+    if (!config) return;
+    const payload = buildBlueprintExport(config);
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = "blueprint-autosetup.json";
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    URL.revokeObjectURL(url);
+    setNotice(
+      "Blueprint diunduh sebagai file JSON. Impor file ini kapan saja untuk memakai ulang tanpa generate ulang."
+    );
+  }
+
+  async function handleImportFile(e) {
+    const file = e.target.files && e.target.files[0];
+    e.target.value = ""; // boleh memilih file yang sama lagi
+    if (!file) return;
+    setError("");
+    setNotice("");
+    let parsed;
+    try {
+      parsed = JSON.parse(await file.text());
+    } catch {
+      setError("Impor gagal: file bukan JSON yang valid.");
+      return;
+    }
+    const res = normalizeBlueprintConfig(parsed);
+    if (res.error) {
+      setError(`Impor gagal: ${res.error}`);
+      return;
+    }
+    setConfig(res.config);
+    setToken(null);
+    setLastUsed(null);
+    setViewMode("preview");
+    setTreeView(false);
+    setNotice(
+      "Blueprint berhasil diimpor. Periksa pratinjaunya di bawah, ubah kalau perlu, lalu buat token."
+    );
   }
 
   return (
@@ -514,7 +666,21 @@ export default function Home() {
             onChange={(e) => setPrompt(e.target.value)}
             maxLength={2000}
           />
-          <div className="btn-row">
+          <div className="prompt-chips">
+            <span className="prompt-chips-label">Bingung mulai dari mana? Coba contoh:</span>
+            {EXAMPLE_PROMPTS.map((ex) => (
+              <button
+                key={ex.label}
+                type="button"
+                className="prompt-chip"
+                onClick={() => setPrompt(ex.prompt)}
+                title={ex.prompt}
+              >
+                {ex.label}
+              </button>
+            ))}
+          </div>
+          <div className="btn-row" style={{ marginTop: 0 }}>
             <button className="primary" onClick={handleGenerate} disabled={loading || !generateReady}>
               {loading ? "Menyusun blueprint..." : "Generate blueprint"}
             </button>
@@ -523,13 +689,28 @@ export default function Home() {
                 Generate ulang
               </button>
             )}
+            <button className="ghost" type="button" onClick={() => fileInputRef.current?.click()}>
+              Impor JSON
+            </button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="application/json,.json"
+              hidden
+              onChange={handleImportFile}
+            />
           </div>
+          <p className="hint" style={{ marginTop: 10 }}>
+            Sudah punya file blueprint JSON dari sini? Klik <strong>Impor JSON</strong> untuk langsung
+            memuatnya — tanpa generate dan tanpa API key.
+          </p>
           {!hasKey && !loading && (
             <p className="hint">
               Langkah 02 belum lengkap: tempel API key milikmu untuk mengaktifkan tombol generate.
             </p>
           )}
           {error && <div className="error">{error}</div>}
+          {notice && <div className="notice">{notice}</div>}
           {lastUsed && (
             <p className="hint">
               Blueprint terakhir dibuat pakai <strong>{lastUsed.providerLabel}</strong> •{" "}
@@ -576,12 +757,52 @@ export default function Home() {
 
         {config && (
           <div className="panel">
-            <p className="section-title">Roles</p>
-            <p className="hint" style={{ marginTop: 0 }}>
-              Klik nama <strong>role</strong>, <strong>kategori</strong>, atau <strong>channel</strong> untuk
-              melihat penjelasan permission yang diberikan blueprint ini.
-            </p>
-            <div style={{ marginBottom: 26 }}>
+            <p className="section-title">Hasil blueprint</p>
+            <div className="panel-toolbar">
+              <div className="btn-row seg-row">
+                <button
+                  type="button"
+                  className={viewMode === "preview" ? "primary" : "ghost"}
+                  onClick={() => setViewMode("preview")}
+                >
+                  Pratinjau
+                </button>
+                <button
+                  type="button"
+                  className={viewMode === "edit" ? "primary" : "ghost"}
+                  onClick={() => setViewMode("edit")}
+                >
+                  Edit
+                </button>
+              </div>
+              {viewMode === "preview" && (
+                <div className="btn-row seg-row">
+                  <button
+                    type="button"
+                    className={!treeView ? "primary" : "ghost"}
+                    onClick={() => setTreeView(false)}
+                  >
+                    Kartu
+                  </button>
+                  <button
+                    type="button"
+                    className={treeView ? "primary" : "ghost"}
+                    onClick={() => setTreeView(true)}
+                  >
+                    Pohon
+                  </button>
+                </div>
+              )}
+              <button type="button" className="ghost" onClick={handleExport}>
+                Unduh JSON
+              </button>
+            </div>
+
+            {viewMode === "preview" && !treeView && (
+              <>
+                
+                <p className="mini-label">Roles</p>
+                <div style={{ marginBottom: 26 }}>
               {(styledConfig.roles || []).map((role, i) => (
                 <button
                   type="button"
@@ -598,9 +819,8 @@ export default function Home() {
                 <span style={{ color: "var(--muted)", fontSize: 13 }}>Tidak ada role diusulkan.</span>
               )}
             </div>
-
-            <p className="section-title">Categories &amp; channels</p>
-            <ul className="tree">
+                <p className="mini-label">Categories &amp; channels</p>
+                <ul className="tree">
               {(styledConfig.categories || []).map((cat, i) => (
                 <li key={i}>
                   <button
@@ -629,6 +849,217 @@ export default function Home() {
                 </li>
               ))}
             </ul>
+              </>
+            )}
+
+            {viewMode === "preview" && treeView && (
+              <>
+                
+                <div className="treeview">
+                  {(styledConfig.categories || []).map((cat, i) => (
+                    <div className="tv-cat" key={i}>
+                      <button
+                        type="button"
+                        className="cat-name entity-link"
+                        onClick={() => openCategoryDetail(cat)}
+                        title="Klik untuk detail kategori ini"
+                      >
+                        <span className="tv-folder">▸</span> {cat.name}
+                        <span className="tv-count">
+                          {(cat.channels || []).length} channel
+                        </span>
+                      </button>
+                      <ol className="tv-channels">
+                        {(cat.channels || []).map((ch, j) => (
+                          <li key={j}>
+                            <span className="type">{CHANNEL_TYPE_LABEL[ch.type] || "#"}</span>
+                            <button
+                              type="button"
+                              className="entity-link chan-link"
+                              onClick={() => openChannelDetail(cat, ch)}
+                              title="Klik untuk penjelasan permission channel ini"
+                            >
+                              {ch.name}
+                            </button>
+                            {ch.topic ? <span className="tv-topic">{ch.topic}</span> : null}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  ))}
+                  <div className="tv-roles">
+                    <p className="mini-label">Roles ({(styledConfig.roles || []).length})</p>
+                    <div style={{ marginBottom: 26 }}>
+              {(styledConfig.roles || []).map((role, i) => (
+                <button
+                  type="button"
+                  className="role-chip entity-link"
+                  key={i}
+                  onClick={() => openRoleDetail(role)}
+                  title="Klik untuk penjelasan permission role ini"
+                >
+                  <span className="role-dot" style={{ background: role.color || "#e8a33d" }} />
+                  {role.name}
+                </button>
+              ))}
+              {(!styledConfig.roles || styledConfig.roles.length === 0) && (
+                <span style={{ color: "var(--muted)", fontSize: 13 }}>Tidak ada role diusulkan.</span>
+              )}
+            </div>
+                  </div>
+                </div>
+              </>
+            )}
+
+            {viewMode === "edit" && (
+              <div className="editor">
+                <p className="hint" style={{ marginTop: 0 }}>
+                  Kotak di bawah mengedit nama <strong>mentah</strong>. Gaya font, emoji, dan pemisah
+                  diterapkan otomatis — lihat hasilnya di mode <strong>Pratinjau</strong>. Tombol{" "}
+                  <strong>ⓘ</strong> membuka penjelasan permission.
+                </p>
+
+                <p className="mini-label">
+                  Roles ({roleCount}/{BLUEPRINT_LIMITS.maxRoles})
+                </p>
+                {(config.roles || []).map((role, i) => (
+                  <div className="edit-row" key={i}>
+                    <input
+                      type="color"
+                      className="color-input"
+                      value={isHexColor(role.color) ? role.color : "#e8a33d"}
+                      onChange={(e) => updRole(i, { color: e.target.value })}
+                      aria-label="Warna role"
+                      title="Warna role"
+                    />
+                    <input
+                      type="text"
+                      className="edit-name"
+                      value={role.name || ""}
+                      maxLength={100}
+                      onChange={(e) => updRole(i, { name: e.target.value })}
+                      aria-label="Nama role"
+                    />
+                    <button
+                      type="button"
+                      className="ghost small"
+                      onClick={() => openRoleDetail(role)}
+                      title="Penjelasan permission role ini"
+                    >
+                      ⓘ
+                    </button>
+                    <button
+                      type="button"
+                      className="ghost small danger-text"
+                      onClick={() => delRole(i)}
+                    >
+                      Hapus
+                    </button>
+                  </div>
+                ))}
+                <button
+                  type="button"
+                  className="ghost small"
+                  disabled={roleCount >= BLUEPRINT_LIMITS.maxRoles}
+                  onClick={addRole}
+                >
+                  + Role
+                </button>
+
+                <p className="mini-label">
+                  Categories &amp; channels ({channelTotal}/{BLUEPRINT_LIMITS.maxChannels} channel)
+                </p>
+                {(config.categories || []).map((cat, i) => (
+                  <div className="edit-cat" key={i}>
+                    <div className="edit-row">
+                      <input
+                        type="text"
+                        className="edit-name edit-cat-name"
+                        value={cat.name || ""}
+                        maxLength={100}
+                        onChange={(e) => updCat(i, { name: e.target.value })}
+                        aria-label="Nama kategori"
+                      />
+                      <button
+                        type="button"
+                        className="ghost small"
+                        onClick={() => openCategoryDetail(cat)}
+                        title="Penjelasan kategori ini"
+                      >
+                        ⓘ
+                      </button>
+                      <button
+                        type="button"
+                        className="ghost small danger-text"
+                        onClick={() => delCat(i)}
+                      >
+                        Hapus
+                      </button>
+                    </div>
+                    {(cat.channels || []).map((ch, j) => (
+                      <div className="edit-row edit-chan-row" key={j}>
+                        <select
+                          className="type-select"
+                          value={CHANNEL_TYPE_LABEL[ch.type] ? ch.type : "text"}
+                          onChange={(e) => updChan(i, j, { type: e.target.value })}
+                          aria-label="Tipe channel"
+                          title="Tipe channel"
+                        >
+                          <option value="text"># teks</option>
+                          <option value="voice">)) voice</option>
+                          <option value="announcement">! pengumuman</option>
+                          <option value="forum">◆ forum</option>
+                        </select>
+                        <input
+                          type="text"
+                          className="emoji-input"
+                          value={ch.emoji || ""}
+                          maxLength={8}
+                          placeholder="emoji"
+                          onChange={(e) => updChan(i, j, { emoji: e.target.value })}
+                          aria-label="Emoji channel (opsional)"
+                          title="Emoji channel (opsional, satu saja)"
+                        />
+                        <input
+                          type="text"
+                          className="edit-name"
+                          value={ch.name || ""}
+                          maxLength={100}
+                          onChange={(e) => updChan(i, j, { name: e.target.value })}
+                          aria-label="Nama channel"
+                        />
+                        <button
+                          type="button"
+                          className="ghost small"
+                          onClick={() => openChannelDetail(cat, ch)}
+                          title="Penjelasan permission channel ini"
+                        >
+                          ⓘ
+                        </button>
+                        <button
+                          type="button"
+                          className="ghost small danger-text"
+                          onClick={() => delChan(i, j)}
+                        >
+                          Hapus
+                        </button>
+                      </div>
+                    ))}
+                    <button
+                      type="button"
+                      className="ghost small"
+                      disabled={channelTotal >= BLUEPRINT_LIMITS.maxChannels}
+                      onClick={() => addChan(i)}
+                    >
+                      + Channel
+                    </button>
+                  </div>
+                ))}
+                <button type="button" className="ghost small" onClick={addCat}>
+                  + Kategori
+                </button>
+              </div>
+            )}
 
             {!token && (
               <div className="btn-row">
