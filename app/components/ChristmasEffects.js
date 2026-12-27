@@ -169,6 +169,7 @@ export default function ChristmasEffects() {
     let W = 0;
     let H = 0;
     let stars = [];
+    let milkyStars = [];
     let spans = [];
     let bulbs = [];
     let flakes = [];
@@ -217,14 +218,32 @@ export default function ChristmasEffects() {
     }
 
     function buildSky() {
-      const starCount = clamp(Math.floor(W / 7), 70, 190);
+      const starCount = clamp(Math.floor((W * H) / 6000), 90, 250);
       stars = Array.from({ length: starCount }, () => ({
         x: Math.random() * W,
         y: Math.random() * H,
-        r: rand(0.4, 1.5),
+        r: Math.random() < 0.06 ? rand(1.6, 2.2) : rand(0.4, 1.4),
         ph: rand(0, Math.PI * 2),
         sp: rand(0.4, 1.6),
       }));
+      // Bintang rapat di sepanjang pita Milky Way (sumbu diagonal di milkyAxis)
+      milkyStars = [];
+      const milkyCount = clamp(Math.round((W * H) / 9000), 90, 260);
+      for (let i = 0; i < milkyCount; i++) {
+        const c = milkyAxis(Math.random());
+        const spread = (Math.random() + Math.random() - 1) * 30;
+        const x = c.x + spread * 0.35;
+        const y = c.y + spread;
+        if (x < -10 || x > W + 10 || y < -10 || y > H + 10) continue;
+        milkyStars.push({
+          x,
+          y,
+          r: rand(0.5, 1.5),
+          a: rand(0.3, 0.85),
+          ph: rand(0, Math.PI * 2),
+          sp: rand(0.4, 1.6),
+        });
+      }
       buildLights();
     }
 
@@ -238,6 +257,85 @@ export default function ChristmasEffects() {
         ctx.fill();
       }
       ctx.globalAlpha = 1;
+    }
+
+    // Sumbu pita Milky Way: garis diagonal lembut melintasi langit
+    function milkyAxis(tt) {
+      return {
+        x: -40 + tt * (W + 80),
+        y: -30 + tt * H * 0.52 + Math.sin(tt * 9 + 1.3) * 16,
+      };
+    }
+
+    function drawMilkyWay(now) {
+      // Gumpalan cahaya samar biru-putih di sepanjang pita
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      const puffs = 22;
+      for (let i = 0; i < puffs; i++) {
+        const tt = i / (puffs - 1);
+        const c = milkyAxis(tt);
+        const r = 70 + seeded(i * 7.3) * 90;
+        const a = 0.028 + 0.02 * (0.5 + 0.5 * Math.sin(now * 0.00018 + i * 1.7));
+        const g = ctx.createRadialGradient(c.x, c.y, 0, c.x, c.y, r);
+        g.addColorStop(0, `rgba(196,212,255,${a})`);
+        g.addColorStop(1, "rgba(196,212,255,0)");
+        ctx.fillStyle = g;
+        ctx.beginPath();
+        ctx.arc(c.x, c.y, r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.restore();
+      // Bintang-bintang kecil rapat di sepanjang pita
+      for (const s of milkyStars) {
+        const tw = 0.55 + 0.45 * Math.sin(now * 0.001 * s.sp + s.ph);
+        ctx.globalAlpha = s.a * tw;
+        ctx.fillStyle = "#eef1ff";
+        ctx.beginPath();
+        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.fill();
+      }
+      ctx.globalAlpha = 1;
+    }
+
+    // Aurora borealis: tirai cahaya hijau-ungu bergelombang pelan di langit atas
+    function drawAurora(now) {
+      const t = now * 0.000045;
+      ctx.save();
+      ctx.globalCompositeOperation = "screen";
+      const layers = [
+        { base: H * 0.3, amp: 16, col: "82,255,170", a: 0.16, sp: 1.0, ph: 0 },
+        { base: H * 0.22, amp: 22, col: "64,255,196", a: 0.1, sp: 0.7, ph: 2.1 },
+        { base: H * 0.15, amp: 26, col: "130,110,255", a: 0.06, sp: 0.52, ph: 4.2 },
+      ];
+      for (const L of layers) {
+        const bottomY = (x) =>
+          L.base +
+          Math.sin(x * 0.004 + t * 40 * L.sp + L.ph) * L.amp +
+          Math.sin(x * 0.011 - t * 26 * L.sp + L.ph * 2) * L.amp * 0.45;
+        ctx.beginPath();
+        ctx.moveTo(-24, -24);
+        ctx.lineTo(W + 24, -24);
+        for (let x = W + 24; x >= -24; x -= 26) ctx.lineTo(x, Math.max(18, bottomY(x)));
+        ctx.closePath();
+        const grad = ctx.createLinearGradient(0, -10, 0, L.base + L.amp);
+        grad.addColorStop(0, `rgba(${L.col},${L.a * 0.25})`);
+        grad.addColorStop(0.65, `rgba(${L.col},${L.a * 0.7})`);
+        grad.addColorStop(1, `rgba(${L.col},${L.a})`);
+        ctx.fillStyle = grad;
+        ctx.fill();
+        // Sinar vertikal samar berdenyut di dalam tirai
+        ctx.save();
+        ctx.clip();
+        for (let x = -10; x < W + 10; x += 15) {
+          const rayA = 0.5 + 0.5 * Math.sin(x * 0.045 + now * 0.00035 * L.sp + L.ph);
+          if (rayA < 0.45) continue;
+          ctx.fillStyle = `rgba(${L.col},${(rayA - 0.45) * L.a * 0.9})`;
+          ctx.fillRect(x, 0, 6, bottomY(x) + 6);
+        }
+        ctx.restore();
+      }
+      ctx.restore();
     }
 
     function drawMoon() {
@@ -1840,61 +1938,123 @@ export default function ChristmasEffects() {
       return x - Math.floor(x);
     }
 
+    // Pinus gaya spruce (seperti lukisan referensi): cabang-cabang merunduk
+    // berlapis-lapis keluar dari batang — kecil & rapat di puncak, makin
+    // panjang dan lebar ke bawah — dengan goresan jarum halus dan salju
+    // menempel di sisi atas tiap cabang. Ukuran tiap cabang asimetris
+    // deterministik (seeded) supaya pohon tidak tampak seperti segitiga.
     function drawPine(x, groundY, h, color, phase, now, snowy) {
       ctx.save();
       ctx.translate(x, groundY);
-      ctx.rotate(Math.sin(now * 0.001 + phase) * 0.011 * (0.5 + wind.value));
-      ctx.fillStyle = "#2e2118";
-      ctx.fillRect(-2.5, -7, 5, 7);
-      const tiers = 4;
-      for (let t = 0; t < tiers; t++) {
-        const tierH = h * 0.42;
-        const tierW = h * (0.66 - t * 0.145);
-        const topY = -h + t * h * 0.235;
-        const botY = topY + tierH;
-        const half = tierW / 2;
-        const baseY = botY - tierH * 0.1;
-        // Bentuk tingkat: puncak -> sisi turun -> tepi bawah bergelombang (cabang merunduk)
-        const tierPath = () => {
+      ctx.rotate(Math.sin(now * 0.001 + phase) * 0.01 * (0.5 + wind.value));
+      ctx.lineCap = "round";
+      ctx.lineJoin = "round";
+
+      // Batang meruncing ke atas (sebagian besar tertutup cabang bawah)
+      ctx.fillStyle = "#33261a";
+      ctx.beginPath();
+      ctx.moveTo(-h * 0.035, 2);
+      ctx.lineTo(-h * 0.012, -h * 0.5);
+      ctx.lineTo(h * 0.012, -h * 0.5);
+      ctx.lineTo(h * 0.035, 2);
+      ctx.closePath();
+      ctx.fill();
+
+      const layers = 9;
+      const needles = h >= 66;
+      for (let i = 0; i < layers; i++) {
+        const f = i / (layers - 1); // 0 di puncak -> 1 di bawah
+        const y = -h * (0.94 - f * 0.74);
+        const lenBase = h * (0.13 + 0.4 * Math.pow(f, 1.12));
+        const thick = lenBase * 0.22 + 2;
+        for (const side of [-1, 1]) {
+          const seedOff = phase * 91 + i * 17 + (side > 0 ? 5 : 11);
+          const len = lenBase * (0.82 + seeded(seedOff) * 0.38);
+          const droop = len * (0.34 + seeded(seedOff + 3) * 0.22);
+          const tipX = side * len;
+          const tipY = y + droop;
+          const midX = side * len * 0.52;
+          const midY = y - len * 0.06 + droop * 0.25;
+          // Bentuk cabang: tepi atas dari pangkal ke ujung, tepi bawah kembali
           ctx.beginPath();
-          ctx.moveTo(0, topY);
-          ctx.lineTo(half, baseY);
-          const scallops = 3;
-          for (let k = 0; k < scallops; k++) {
-            const x1 = half - (tierW * k) / scallops;
-            const x2 = half - (tierW * (k + 1)) / scallops;
-            ctx.quadraticCurveTo((x1 + x2) / 2, botY + tierH * 0.04, x2, baseY);
-          }
-          ctx.lineTo(-half, baseY);
+          ctx.moveTo(0, y);
+          ctx.quadraticCurveTo(midX, midY, tipX, tipY);
+          ctx.quadraticCurveTo(side * len * 0.5, tipY + thick * 0.3, 0, y + thick);
           ctx.closePath();
-        };
-        tierPath();
-        ctx.fillStyle = color;
-        ctx.fill();
-        // Pita bayangan di sepanjang tepi bawah tingkat
-        ctx.save();
-        tierPath();
-        ctx.clip();
-        ctx.fillStyle = "rgba(0,0,0,0.16)";
-        ctx.fillRect(-half - 2, botY - tierH * 0.3, tierW + 4, tierH * 0.34);
-        ctx.restore();
-        if (snowy) {
-          // Salju tebal menempel di sepanjang sisi atas cabang (bukan garis tipis)
-          const snowTo = 0.62;
-          ctx.strokeStyle = "rgba(247,242,231,0.95)";
-          ctx.lineWidth = Math.max(2, tierW * 0.055);
-          ctx.lineCap = "round";
-          ctx.beginPath();
-          ctx.moveTo(0, topY + 2);
-          ctx.lineTo(-half * snowTo, topY + (baseY - topY) * snowTo);
-          ctx.moveTo(0, topY + 2);
-          ctx.lineTo(half * snowTo, topY + (baseY - topY) * snowTo);
-          ctx.stroke();
-          ctx.fillStyle = "rgba(247,242,231,0.95)";
-          ctx.beginPath();
-          ctx.ellipse(0, topY + 2, Math.max(3, tierW * 0.08), 2.6, 0, 0, Math.PI * 2);
+          ctx.fillStyle = color;
           ctx.fill();
+          // Bayangan di sisi bawah cabang
+          ctx.strokeStyle = "rgba(4,18,12,0.35)";
+          ctx.lineWidth = Math.max(1.2, thick * 0.4);
+          ctx.beginPath();
+          ctx.moveTo(side * len * 0.18, y + thick * 0.72);
+          ctx.quadraticCurveTo(
+            side * len * 0.55,
+            tipY + thick * 0.18,
+            tipX * 0.92,
+            tipY + thick * 0.1
+          );
+          ctx.stroke();
+          // Kilau permukaan di sisi atas (hanya bila tidak bersalju)
+          if (!snowy) {
+            ctx.strokeStyle = "rgba(168,214,188,0.12)";
+            ctx.lineWidth = Math.max(1.4, thick * 0.35);
+            ctx.beginPath();
+            ctx.moveTo(side * len * 0.1, y + 1.2);
+            ctx.quadraticCurveTo(
+              side * len * 0.5,
+              midY + 1.6,
+              tipX * 0.8,
+              tipY - thick * 0.3
+            );
+            ctx.stroke();
+          }
+          // Goresan jarum halus sepanjang cabang
+          if (needles) {
+            ctx.strokeStyle = "rgba(168,214,188,0.20)";
+            ctx.lineWidth = 1.1;
+            ctx.beginPath();
+            const n = 7;
+            for (let k = 0; k < n; k++) {
+              const tt = 0.16 + (k / n) * 0.78;
+              const mt = 1 - tt;
+              const px = 2 * mt * tt * midX + tt * tt * tipX;
+              const py = mt * mt * y + 2 * mt * tt * midY + tt * tt * tipY;
+              const nl = (3.5 + seeded(seedOff + k * 3) * 3) * (0.7 + f * 0.5);
+              ctx.moveTo(px, py);
+              ctx.lineTo(px + side * nl * 0.55, py + nl * 0.85);
+            }
+            ctx.stroke();
+          }
+          // Salju tebal menempel di sisi atas cabang
+          if (snowy) {
+            ctx.strokeStyle = "rgba(247,242,231,0.9)";
+            ctx.lineWidth = Math.max(1.6, thick * 0.45);
+            ctx.beginPath();
+            ctx.moveTo(side * len * 0.06, y + 1);
+            ctx.quadraticCurveTo(
+              midX * 0.85,
+              midY + 1.5,
+              tipX * 0.78,
+              tipY - thick * 0.35
+            );
+            ctx.stroke();
+          }
         }
+      }
+
+      // Pucuk leader tegak di puncak (+ salju bila bersalju)
+      ctx.strokeStyle = color;
+      ctx.lineWidth = Math.max(2, h * 0.02);
+      ctx.beginPath();
+      ctx.moveTo(0, -h * 0.9);
+      ctx.lineTo(h * 0.015, -h * 1.0);
+      ctx.stroke();
+      if (snowy) {
+        ctx.fillStyle = "rgba(247,242,231,0.95)";
+        ctx.beginPath();
+        ctx.ellipse(0, -h * 0.97, Math.max(2.5, h * 0.045), 2.4, 0, 0, Math.PI * 2);
+        ctx.fill();
       }
       ctx.restore();
     }
@@ -2292,7 +2452,7 @@ export default function ChristmasEffects() {
       for (let i = 0; i < backCount; i++) {
         const x = i * backSpacing + seeded(i * 13) * 26 - 20;
         const h = 44 + seeded(i * 29) * 58;
-        drawPine(x, groundY + 4, h, "#1f281c", i * 1.31, now, false);
+        drawPine(x, groundY + 4, h, "#234237", i * 1.31, now, false);
       }
 
       // Bukit depan BERSALJU (palet selaras salju di panel: putih -> krem)
@@ -2338,7 +2498,7 @@ export default function ChristmasEffects() {
         const x = i * frontSpacing + seeded(i * 41 + 7) * 40 - 16;
         if (W > 700 && ((x > 40 && x < 190) || (x > W - 190 && x < W - 40))) continue;
         const h = 66 + seeded(i * 53 + 3) * 64;
-        drawPine(x, groundY + 6, h, "#17211a", i * 2.17, now, true);
+        drawPine(x, groundY + 6, h, "#1a3a2a", i * 2.17, now, true);
       }
 
       // Dua pohon natal besar di sudut bawah halaman
@@ -2625,6 +2785,8 @@ export default function ChristmasEffects() {
 
       ctx.clearRect(0, 0, W, H);
       drawStars(now);
+      drawMilkyWay(now);
+      drawAurora(now);
       drawMoon();
       drawClouds();
       drawMeteors();
