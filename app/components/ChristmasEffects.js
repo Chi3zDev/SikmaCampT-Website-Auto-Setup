@@ -149,57 +149,18 @@ function stopSfxFile(kind) {
 export default function ChristmasEffects() {
   const canvasRef = useRef(null);
   const [enabled, setEnabled] = useState(true);
-  const [sfxOn, setSfxOn] = useState(true);
-  const sfxRef = useRef(true);
 
-  // Baca preferensi sekali saat mount: tersimpan > prefers-reduced-motion > nyala.
+  // Sekali saat mount: hormati prefers-reduced-motion sistem operasi.
+  // Tidak ada lagi tombol on/off — efek & suara selalu menyala untuk
+  // semua orang (kecuali yang memang meminta gerak dikurangi di OS).
   useEffect(() => {
     try {
-      const stored = window.localStorage.getItem("autosetup:snow");
-      if (stored !== null) setEnabled(stored === "1");
-      else if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setEnabled(false);
+      if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) setEnabled(false);
     } catch {
-      // localStorage tidak tersedia — biarkan default nyala
+      // abaikan — default efek menyala
     }
   }, []);
 
-  useEffect(() => {
-    try {
-      const storedSfx = window.localStorage.getItem("autosetup:sfx");
-      if (storedSfx !== null) {
-        const on = storedSfx === "1";
-        setSfxOn(on);
-        sfxRef.current = on;
-      }
-    } catch {
-      // abaikan — default suara menyala (bunyi baru keluar setelah interaksi)
-    }
-  }, []);
-
-  function toggleSfx() {
-    setSfxOn((v) => {
-      const next = !v;
-      sfxRef.current = next;
-      try {
-        window.localStorage.setItem("autosetup:sfx", next ? "1" : "0");
-      } catch {
-        // abaikan
-      }
-      return next;
-    });
-  }
-
-  function toggle() {
-    setEnabled((v) => {
-      const next = !v;
-      try {
-        window.localStorage.setItem("autosetup:snow", next ? "1" : "0");
-      } catch {
-        // abaikan
-      }
-      return next;
-    });
-  }
 
   useEffect(() => {
     if (!enabled) return;
@@ -1068,7 +1029,7 @@ export default function ChristmasEffects() {
     }
 
     function audioReady() {
-      return !!audioCtx && audioCtx.state === "running" && sfxRef.current;
+      return !!audioCtx && audioCtx.state === "running";
     }
 
     function tone({ freq, endFreq, dur = 0.3, gain = 0.1, type = "sine", when = 0, pan = 0 }) {
@@ -1247,7 +1208,7 @@ export default function ChristmasEffects() {
           santa.laughAt = rand(0.16, 0.5);
           santa.laughed = false;
           // Lonceng rekaman asli berbunyi selama lintas; volumenya mengikuti posisi.
-          santa.bellsFile = sfxRef.current && playSfxFile("bells", 0.12);
+          santa.bellsFile = playSfxFile("bells", 0.12);
         }
         return;
       }
@@ -1280,7 +1241,7 @@ export default function ChristmasEffects() {
       if (!santa.laughed && t >= santa.laughAt) {
         santa.laughed = true;
         const loud = 0.35 + 0.65 * Math.sin(t * Math.PI);
-        const played = sfxRef.current && playSfxFile("laugh", clamp(loud, 0, 1));
+        const played = playSfxFile("laugh", clamp(loud, 0, 1));
         if (!played) synthSantaLaugh(loud);
       }
       if (!santa.dropped && t >= santa.dropAt) {
@@ -1292,7 +1253,7 @@ export default function ChristmasEffects() {
         const pan = santa.dir === 1 ? t * 2 - 1 : 1 - t * 2;
         const loud = 0.35 + 0.65 * Math.sin(t * Math.PI);
         if (santa.bellsFile) {
-          if (!sfxRef.current || sfxFileFailed.bells) {
+          if (sfxFileFailed.bells) {
             stopSfxFile("bells");
             santa.bellsFile = false;
           } else {
@@ -2937,24 +2898,6 @@ export default function ChristmasEffects() {
   return (
     <>
       <canvas ref={canvasRef} className="christmas-canvas" aria-hidden="true" />
-      <button
-        type="button"
-        className="fx-toggle"
-        onClick={toggle}
-        aria-pressed={enabled}
-        title={enabled ? "Matikan efek salju & kembang api" : "Nyalakan efek salju & kembang api"}
-      >
-        {enabled ? "Salju: on" : "Salju: off"}
-      </button>
-      <button
-        type="button"
-        className="fx-toggle sfx-toggle"
-        onClick={toggleSfx}
-        aria-pressed={sfxOn}
-        title={sfxOn ? "Matikan suara lonceng & kembang api" : "Nyalakan suara lonceng & kembang api"}
-      >
-        {sfxOn ? "Suara: on" : "Suara: off"}
-      </button>
     </>
   );
 }
