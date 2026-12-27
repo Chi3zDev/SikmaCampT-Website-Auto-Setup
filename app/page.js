@@ -12,9 +12,11 @@ import {
   findBlueprintNameErrors,
 } from "@/lib/blueprint";
 import ChristmasEffects from "@/app/components/ChristmasEffects";
+import { BLUEPRINT_PRESETS } from "@/lib/presets";
 
 const CUSTOM_MODEL = "__custom__";
 const BYOK_STORAGE_KEY = "autosetup:byok:v1";
+const DRAFT_STORAGE_KEY = "autosetup:draft:v1";
 
 const CHANNEL_TYPE_LABEL = {
   text: "#",
@@ -62,6 +64,13 @@ const EXAMPLE_PROMPTS = [
   },
 ];
 
+// Format sisa waktu token: m:ss
+function formatCountdown(totalSeconds) {
+  const m = Math.floor(totalSeconds / 60);
+  const s = totalSeconds % 60;
+  return `${m}:${String(s).padStart(2, "0")}`;
+}
+
 export default function Home() {
   const [prompt, setPrompt] = useState("");
   const [mode, setMode] = useState("basic");
@@ -94,6 +103,15 @@ export default function Home() {
   const [treeView, setTreeView] = useState(false); // pratinjau: false = kartu, true = pohon
   const [notice, setNotice] = useState("");
   const fileInputRef = useRef(null);
+  const [readyBot, setReadyBot] = useState(false);
+  const [readyManage, setReadyManage] = useState(false);
+  const [readyHierarchy, setReadyHierarchy] = useState(false);
+  const [tokenExpiresAt, setTokenExpiresAt] = useState(null);
+  const [nowTick, setNowTick] = useState(() => Date.now());
+  const [setupStatus, setSetupStatus] = useState(null);
+  const [copiedCmd, setCopiedCmd] = useState(false);
+  const [pendingDraft, setPendingDraft] = useState(null);
+  const [draftResolved, setDraftResolved] = useState(false);
 
   const provider = useMemo(() => getAIProvider(providerId), [providerId]);
   const effectiveModel = modelChoice === CUSTOM_MODEL ? customModel.trim() : modelChoice;
@@ -271,6 +289,11 @@ export default function Home() {
     (n, c) => n + (c.channels?.length || 0),
     0
   );
+  const catCount = config?.categories?.length || 0;
+  const estSeconds = roleCount * 2 + catCount * 3 + channelTotal * 4;
+  const estMin = Math.max(1, Math.round(estSeconds / 60));
+  const estMax = Math.max(estMin + 1, Math.round((estSeconds * 1.8) / 60));
+  const allReady = readyBot && readyManage && readyHierarchy;
 
   // --- Mode Edit: ubah config mentah lewat clone (state tetap immutable) ---
   // Token lama otomatis tidak berlaku lagi untuk tampilan: config berubah,
@@ -288,10 +311,45 @@ export default function Home() {
       return draft;
     });
     setToken(null);
+    setTokenExpiresAt(null);
+    setSetupStatus(null);
     setNotice("");
   }
-  const updRole = (i, patch) => mutateConfig((c) => Object.assign(c.roles[i], patch));
-  const delRole = (i) => mutateConfig((c) => c.roles.splice(i, 1));
+  const updRole = (i, patch) =>
+    mutateConfig((c) => {
+      const role = c.roles[i];
+      if (!role) return;
+      const oldName = role.name;
+      Object.assign(role, patch);
+      // Ganti nama role → permissionOverwrites yang menunjuk nama lama ikut
+      // diperbarui, supaya tidak putus diam-diam saat bot membangun server.
+      if (patch.name !== undefined && patch.name !== oldName) {
+        for (const cat of c.categories) {
+          for (const ch of cat.channels || []) {
+            for (const ow of ch.permissionOverwrites || []) {
+              if (ow.role === oldName) ow.role = patch.name;
+            }
+          }
+        }
+      }
+    });
+  const delRole = (i) =>
+    mutateConfig((c) => {
+      const removed = c.roles[i];
+      c.roles.splice(i, 1);
+      // Bersihkan overwrite yang menunjuk role yang dihapus (jadi yatim).
+      if (removed?.name) {
+        for (const cat of c.categories) {
+          for (const ch of cat.channels || []) {
+            if (Array.isArray(ch.permissionOverwrites)) {
+              ch.permissionOverwrites = ch.permissionOverwrites.filter(
+                (ow) => ow.role !== removed.name
+              );
+            }
+          }
+        }
+      }
+    });
   const addRole = () =>
     mutateConfig((c) =>
       c.roles.push({
@@ -322,9 +380,141 @@ export default function Home() {
 
   const recommendedBots = useMemo(() => (config ? recommendBots(prompt) : []), [config, prompt]);
 
+  // --- Countdown token ---
+  useEffect(() => {
+    if (!token || !tokenExpiresAt) return;
+    setNowTick(Date.now());
+    const id = setInterval(() => setNowTick(Date.now()), 1000);
+    return () => clearInterval(id);
+  }, [token, tokenExpiresAt]);
+  const secondsLeft =
+    token && tokenExpiresAt ? Math.max(0, Math.ceil((tokenExpiresAt - nowTick) / 1000)) : 0;
+
+  // --- Polling status setup live untuk panel token ---
+  useEffect(() => {
+    if (!token) {
+      setSetupStatus(null);
+      return;
+    }
+    let stopped = false;
+    let id = null;
+    async function poll() {
+      if (tokenExpiresAt && Date.now() > tokenExpiresAt) return;
+      try {
+        const res = await fetch(`/api/setup/${token}/status`);
+        if (!res.ok) return;
+        const data = await res.json();
+        if (stopped) return;
+        setSetupStatus(data);
+        if ((data.state === "done" || data.state === "failed") && id) clearInterval(id);
+      } catch {
+        // abaikan — coba lagi putaran berikutnya
+      }
+    }
+    poll();
+    id = setInterval(poll, 4000);
+    return () => {
+      stopped = true;
+      if (id) clearInterval(id);
+    };
+  }, [token, tokenExpiresAt]);
+
+  // --- Autosave draft ke localStorage ---
+  // Baca sekali saat mount. Kalau ada draft, jangan langsung diterapkan:
+  // tampilkan banner Pulihkan/Buang, dan autosave ditahan sampai user memilih.
+  useEffect(() => {
+    try {
+      const raw = window.localStorage.getItem(DRAFT_STORAGE_KEY);
+      if (raw) {
+        const draft = JSON.parse(raw);
+        if (draft && (draft.config || draft.prompt)) {
+          setPendingDraft(draft);
+          return;
+        }
+      }
+    } catch {
+      // abaikan — mulai dari nol
+    }
+    setDraftResolved(true);
+  }, []);
+
+  useEffect(() => {
+    if (!draftResolved) return;
+    const hasDraft = Boolean(config || prompt);
+    const id = setTimeout(() => {
+      try {
+        if (!hasDraft) {
+          window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+          return;
+        }
+        window.localStorage.setItem(
+          DRAFT_STORAGE_KEY,
+          JSON.stringify({ config, prompt, mode, fontStyleId, connectorStyleId, savedAt: Date.now() })
+        );
+      } catch {
+        // abaikan — localStorage penuh / tidak tersedia
+      }
+    }, 400);
+    return () => clearTimeout(id);
+  }, [draftResolved, config, prompt, mode, fontStyleId, connectorStyleId]);
+
+  function restoreDraft() {
+    if (!pendingDraft) return;
+    if (pendingDraft.config) setConfig(pendingDraft.config);
+    if (typeof pendingDraft.prompt === "string") setPrompt(pendingDraft.prompt);
+    if (pendingDraft.mode) setMode(pendingDraft.mode);
+    if (pendingDraft.fontStyleId) setFontStyleId(pendingDraft.fontStyleId);
+    if (pendingDraft.connectorStyleId) setConnectorStyleId(pendingDraft.connectorStyleId);
+    setPendingDraft(null);
+    setDraftResolved(true);
+  }
+
+  function discardDraft() {
+    try {
+      window.localStorage.removeItem(DRAFT_STORAGE_KEY);
+    } catch {
+      // abaikan
+    }
+    setPendingDraft(null);
+    setDraftResolved(true);
+  }
+
+  function handleCopyCommand() {
+    if (!token) return;
+    navigator.clipboard?.writeText(`/autosetup token:${token}`);
+    setCopiedCmd(true);
+    setTimeout(() => setCopiedCmd(false), 1500);
+  }
+
+  function loadPreset(preset) {
+    const res = normalizeBlueprintConfig(preset.config);
+    if (res.error) {
+      setError(`Preset gagal dimuat: ${res.error}`);
+      return;
+    }
+    setError("");
+    setNotice("");
+    setConfig(res.config);
+    setToken(null);
+    setTokenExpiresAt(null);
+    setSetupStatus(null);
+    setLastUsed(null);
+    setViewMode("preview");
+    setTreeView(false);
+    setNotice(
+      `Preset "${preset.label}" dimuat. Edit dulu kalau perlu, lalu buat token di panel hasil — tanpa API key.`
+    );
+    setTimeout(
+      () => document.getElementById("hasil-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80
+    );
+  }
+
   async function handleGenerate() {
     setError("");
     setToken(null);
+    setTokenExpiresAt(null);
+    setSetupStatus(null);
 
     if (!hasKey) {
       setError(
@@ -366,6 +556,10 @@ export default function Home() {
         setViewMode("preview");
         setTreeView(false);
         setNotice("");
+        setTimeout(
+          () => document.getElementById("hasil-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+          80
+        );
         setLastUsed({
           providerLabel: data.providerLabel || provider.label,
           model: data.model || effectiveModel,
@@ -399,6 +593,8 @@ export default function Home() {
       } else {
         setToken(data.token);
         setExpiresInMinutes(data.expiresInMinutes);
+        setTokenExpiresAt(Date.now() + (data.expiresInMinutes || 30) * 60 * 1000);
+        setSetupStatus(null);
       }
     } catch {
       setError("Gagal menghubungi server");
@@ -451,11 +647,17 @@ export default function Home() {
     }
     setConfig(res.config);
     setToken(null);
+    setTokenExpiresAt(null);
+    setSetupStatus(null);
     setLastUsed(null);
     setViewMode("preview");
     setTreeView(false);
     setNotice(
       "Blueprint berhasil diimpor. Periksa pratinjaunya di bawah, ubah kalau perlu, lalu buat token."
+    );
+    setTimeout(
+      () => document.getElementById("hasil-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      80
     );
   }
 
@@ -473,6 +675,48 @@ export default function Home() {
           role-nya. Kalau cocok, kamu dapat token — jalankan <code>/autosetup</code> di server
           tujuanmu untuk eksekusi.
         </p>
+
+        {pendingDraft && (
+          <div className="notice restore-banner">
+            <div>
+              <strong>Blueprint terakhir ditemukan.</strong> Tersimpan{" "}
+              {new Date(pendingDraft.savedAt || Date.now()).toLocaleString("id-ID", {
+                dateStyle: "medium",
+                timeStyle: "short",
+              })}{" "}
+              — pulihkan untuk melanjutkan, atau buang untuk mulai dari nol.
+            </div>
+            <div className="btn-row seg-row">
+              <button type="button" className="primary" onClick={restoreDraft}>
+                Pulihkan
+              </button>
+              <button type="button" className="ghost" onClick={discardDraft}>
+                Buang
+              </button>
+            </div>
+          </div>
+        )}
+
+        <div className="panel">
+          <p className="section-title">Jalan pintas — mulai dari preset</p>
+          <div className="preset-grid">
+            {BLUEPRINT_PRESETS.map((preset) => (
+              <button
+                key={preset.id}
+                type="button"
+                className="ghost preset-btn"
+                onClick={() => loadPreset(preset)}
+              >
+                <span className="preset-label">{preset.label}</span>
+                <span className="preset-desc">{preset.desc}</span>
+              </button>
+            ))}
+          </div>
+          <p className="hint" style={{ marginTop: 12 }}>
+            Preset adalah blueprint statis — tidak memakai AI dan tidak butuh API key. Setelah dimuat
+            bisa diedit seperti hasil generate.
+          </p>
+        </div>
 
         <div className="panel">
           <div className="step-head">
@@ -756,7 +1000,7 @@ export default function Home() {
         )}
 
         {config && (
-          <div className="panel">
+          <div className="panel" id="hasil-panel">
             <p className="section-title">Hasil blueprint</p>
             <div className="panel-toolbar">
               <div className="btn-row seg-row">
@@ -915,7 +1159,9 @@ export default function Home() {
               <div className="editor">
                 <p className="hint" style={{ marginTop: 0 }}>
                   Kotak di bawah mengedit nama <strong>mentah</strong>. Gaya font, emoji, dan pemisah
-                  diterapkan otomatis — lihat hasilnya di mode <strong>Pratinjau</strong>. Tombol{" "}
+                  diterapkan otomatis — lihat hasilnya di mode <strong>Pratinjau</strong>. Mengganti atau menghapus
+                  role juga otomatis memperbarui/membersihkan overwrite channel yang menunjuk role
+                  itu. Tombol{" "}
                   <strong>ⓘ</strong> membuka penjelasan permission.
                 </p>
 
@@ -1061,12 +1307,65 @@ export default function Home() {
               </div>
             )}
 
+            <div className="ready-box">
+              <p className="mini-label" style={{ marginTop: 0 }}>
+                Cek kesiapan dulu
+              </p>
+              <label className="check-row" htmlFor="ready-bot">
+                <input
+                  id="ready-bot"
+                  type="checkbox"
+                  checked={readyBot}
+                  onChange={(e) => setReadyBot(e.target.checked)}
+                />
+                <span>Bot Autosetup sudah diundang ke server tujuan (terlihat di daftar member)</span>
+              </label>
+              <label className="check-row" htmlFor="ready-manage">
+                <input
+                  id="ready-manage"
+                  type="checkbox"
+                  checked={readyManage}
+                  onChange={(e) => setReadyManage(e.target.checked)}
+                />
+                <span>
+                  Saya punya permission <strong>Manage Server</strong> di server itu (atau saya owner
+                  bot)
+                </span>
+              </label>
+              <label className="check-row" htmlFor="ready-hierarchy">
+                <input
+                  id="ready-hierarchy"
+                  type="checkbox"
+                  checked={readyHierarchy}
+                  onChange={(e) => setReadyHierarchy(e.target.checked)}
+                />
+                <span>
+                  Role bot berada di atas role lain di Settings → Roles (atau bot diberi Administrator)
+                </span>
+              </label>
+            </div>
+            <p className="hint">
+              Akan dibuat: <strong>{roleCount}</strong> role, <strong>{catCount}</strong> kategori,{" "}
+              <strong>{channelTotal}</strong> channel — estimasi ±{estMin}–{estMax} menit saat bot
+              membangunnya di Discord.
+            </p>
+
             {!token && (
               <div className="btn-row">
-                <button className="primary" onClick={handleConfirm} disabled={confirming}>
+                <button
+                  className="primary"
+                  onClick={handleConfirm}
+                  disabled={confirming || !allReady}
+                >
                   {confirming ? "Membuat token..." : "Konfirmasi & buat token"}
                 </button>
               </div>
+            )}
+            {!allReady && !token && (
+              <p className="hint">
+                Centang ketiga checklist di atas dulu — ini mencegah token terbuang karena bot belum
+                siap di server tujuan.
+              </p>
             )}
           </div>
         )}
@@ -1102,8 +1401,17 @@ export default function Home() {
 
         {token && (
           <div className="panel">
-            <p className="section-title">Token setup — berlaku {expiresInMinutes} menit</p>
-            <div className="token-box" onClick={handleCopy} title="Klik untuk copy">
+            <p className="section-title">
+              Token setup —{" "}
+              {secondsLeft > 0 ? (
+                <span className={secondsLeft < 300 ? "countdown-urgent" : undefined}>
+                  berlaku {formatCountdown(secondsLeft)} lagi
+                </span>
+              ) : (
+                <span className="countdown-urgent">sudah hangus</span>
+              )}
+            </p>
+            <div className="token-box" onClick={handleCopy} title="Klik untuk copy token">
               {token}
             </div>
             <p className="hint">
@@ -1111,8 +1419,49 @@ export default function Home() {
               <br />
               <code>/autosetup token:{token}</code>
               <br />
-              Token cuma bisa dipakai sekali dan otomatis hangus setelah {expiresInMinutes} menit.
+              Token cuma bisa dipakai sekali.
             </p>
+            <div className="btn-row" style={{ marginTop: 12 }}>
+              <button type="button" className="ghost" onClick={handleCopyCommand}>
+                {copiedCmd ? "Perintah tersalin" : "Salin perintah lengkap"}
+              </button>
+              {secondsLeft <= 0 && (
+                <button
+                  type="button"
+                  className="primary"
+                  onClick={handleConfirm}
+                  disabled={confirming || !allReady}
+                >
+                  {confirming ? "Membuat token..." : "Buat token baru"}
+                </button>
+              )}
+            </div>
+            {secondsLeft > 0 && setupStatus && (
+              <div className={`status-line status-${setupStatus.state}`}>
+                {setupStatus.state === "waiting" &&
+                  "Menunggu bot mengambil blueprint… jalankan /autosetup di Discord."}
+                {setupStatus.state === "running" && "Bot sedang membangun servermu di Discord…"}
+                {setupStatus.state === "done" && (
+                  <>
+                    Selesai! Dibuat: <strong>{setupStatus.summary?.roles ?? "?"}</strong> role,{" "}
+                    <strong>{setupStatus.summary?.categories ?? "?"}</strong> kategori,{" "}
+                    <strong>{setupStatus.summary?.channels ?? "?"}</strong> channel.
+                    {setupStatus.summary?.wiped
+                      ? ` Channel lama dihapus: ${setupStatus.summary.wiped}.`
+                      : ""}
+                  </>
+                )}
+                {setupStatus.state === "failed" && (
+                  <>Setup gagal di Discord: {setupStatus.error || "error tidak diketahui."}</>
+                )}
+              </div>
+            )}
+            {secondsLeft <= 0 && (
+              <div className="status-line status-failed">
+                Token ini hangus sebelum dipakai. Blueprintmu masih ada di atas — klik{" "}
+                <strong>Buat token baru</strong> untuk melanjutkan tanpa generate ulang.
+              </div>
+            )}
           </div>
         )}
 

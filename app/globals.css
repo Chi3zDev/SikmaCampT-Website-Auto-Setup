@@ -1088,3 +1088,91 @@ button.perm-row:hover .perm-name {
     width: 58px;
   }
 }
+
+/* --- Baris tombol segmen tanpa margin atas (toolbar/banner) --- */
+.seg-row {
+  margin-top: 0;
+}
+
+/* --- Checklist kesiapan sebelum token --- */
+.ready-box {
+  border: 1px solid var(--line);
+  border-left: 4px solid var(--amber);
+  background: var(--panel-deep);
+  border-radius: 2px;
+  padding: 14px 16px;
+  margin-top: 20px;
+}
+
+.ready-box .check-row {
+  margin-top: 10px;
+}
+
+/* --- Banner pulihkan draft --- */
+.restore-banner {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.restore-banner .btn-row {
+  margin-top: 0;
+}
+
+/* --- Preset jalan pintas --- */
+.preset-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 10px;
+}
+
+.preset-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
+  text-align: left;
+  height: 100%;
+}
+
+.preset-label {
+  font-size: 14px;
+}
+
+.preset-desc {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+/* --- Countdown & status token live --- */
+.countdown-urgent {
+  color: var(--danger);
+}
+
+.status-line {
+  border: 1px solid var(--line-strong);
+  border-left: 4px solid var(--muted);
+  background: var(--panel-deep);
+  border-radius: 2px;
+  padding: 12px 14px;
+  margin-top: 14px;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-soft);
+}
+
+.status-running {
+  border-left-color: var(--amber);
+}
+
+.status-done {
+  border-left-color: #9db380;
+}
+
+.status-failed {
+  border-left-color: var(--red);
+}
