@@ -546,9 +546,11 @@ export default function Home() {
           apiKey: apiKey.trim(),
         }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || "Gagal generate, coba lagi");
+        setError(
+          data.error || `Server mengembalikan error (HTTP ${res.status}). Coba lagi sebentar lagi.`
+        );
         setConfig(null);
         setLastUsed(null);
       } else {
@@ -566,7 +568,7 @@ export default function Home() {
         });
       }
     } catch {
-      setError("Gagal menghubungi server");
+      setError("Tidak bisa menghubungi server. Periksa koneksi internetmu, lalu coba lagi.");
     } finally {
       setLoading(false);
     }
@@ -587,9 +589,11 @@ export default function Home() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ config: styledConfig }),
       });
-      const data = await res.json();
+      const data = await res.json().catch(() => ({}));
       if (!res.ok) {
-        setError(data.error || "Gagal membuat token");
+        setError(
+          data.error || `Server mengembalikan error (HTTP ${res.status}). Coba lagi sebentar lagi.`
+        );
       } else {
         setToken(data.token);
         setExpiresInMinutes(data.expiresInMinutes);
@@ -597,7 +601,7 @@ export default function Home() {
         setSetupStatus(null);
       }
     } catch {
-      setError("Gagal menghubungi server");
+      setError("Tidak bisa menghubungi server. Periksa koneksi internetmu, lalu coba lagi.");
     } finally {
       setConfirming(false);
     }

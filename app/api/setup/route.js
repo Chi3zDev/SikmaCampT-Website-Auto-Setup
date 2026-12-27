@@ -37,17 +37,31 @@ export async function POST(req) {
 
   const token = nanoid(10);
 
-  await redis.set(`autosetup:${token}`, JSON.stringify(config), {
-    ex: TOKEN_TTL_SECONDS,
-  });
+  try {
+    await redis.set(`autosetup:${token}`, JSON.stringify(config), {
+      ex: TOKEN_TTL_SECONDS,
+    });
+  } catch (err) {
+    console.error("Gagal menyimpan config token ke Redis:", err);
+    return Response.json(
+      { error: "Penyimpanan token sedang bermasalah di server. Coba lagi sebentar lagi." },
+      { status: 502 }
+    );
+  }
 
   // Status awal untuk panel token di website (status setup live). Bot akan
   // memperbaruinya lewat POST /api/setup/[token]/status saat setup berjalan.
-  await redis.set(
-    `autosetup:${token}:status`,
-    JSON.stringify({ state: "waiting", createdAt: Date.now(), updatedAt: Date.now() }),
-    { ex: TOKEN_TTL_SECONDS }
-  );
+  // Best-effort: kegagalan menulis status TIDAK boleh menggagalkan token —
+  // status hanya informatif, sedangkan token adalah jalur kritisnya.
+  try {
+    await redis.set(
+      `autosetup:${token}:status`,
+      JSON.stringify({ state: "waiting", createdAt: Date.now(), updatedAt: Date.now() }),
+      { ex: TOKEN_TTL_SECONDS }
+    );
+  } catch (err) {
+    console.error("Gagal menulis status awal token:", err);
+  }
 
   return Response.json({
     token,
