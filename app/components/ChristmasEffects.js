@@ -298,46 +298,6 @@ export default function ChristmasEffects() {
       ctx.globalAlpha = 1;
     }
 
-    // Aurora borealis: tirai cahaya hijau-ungu bergelombang pelan di langit atas
-    function drawAurora(now) {
-      const t = now * 0.000045;
-      ctx.save();
-      ctx.globalCompositeOperation = "screen";
-      const layers = [
-        { base: H * 0.3, amp: 16, col: "82,255,170", a: 0.16, sp: 1.0, ph: 0 },
-        { base: H * 0.22, amp: 22, col: "64,255,196", a: 0.1, sp: 0.7, ph: 2.1 },
-        { base: H * 0.15, amp: 26, col: "130,110,255", a: 0.06, sp: 0.52, ph: 4.2 },
-      ];
-      for (const L of layers) {
-        const bottomY = (x) =>
-          L.base +
-          Math.sin(x * 0.004 + t * 40 * L.sp + L.ph) * L.amp +
-          Math.sin(x * 0.011 - t * 26 * L.sp + L.ph * 2) * L.amp * 0.45;
-        ctx.beginPath();
-        ctx.moveTo(-24, -24);
-        ctx.lineTo(W + 24, -24);
-        for (let x = W + 24; x >= -24; x -= 26) ctx.lineTo(x, Math.max(18, bottomY(x)));
-        ctx.closePath();
-        const grad = ctx.createLinearGradient(0, -10, 0, L.base + L.amp);
-        grad.addColorStop(0, `rgba(${L.col},${L.a * 0.25})`);
-        grad.addColorStop(0.65, `rgba(${L.col},${L.a * 0.7})`);
-        grad.addColorStop(1, `rgba(${L.col},${L.a})`);
-        ctx.fillStyle = grad;
-        ctx.fill();
-        // Sinar vertikal samar berdenyut di dalam tirai
-        ctx.save();
-        ctx.clip();
-        for (let x = -10; x < W + 10; x += 15) {
-          const rayA = 0.5 + 0.5 * Math.sin(x * 0.045 + now * 0.00035 * L.sp + L.ph);
-          if (rayA < 0.45) continue;
-          ctx.fillStyle = `rgba(${L.col},${(rayA - 0.45) * L.a * 0.9})`;
-          ctx.fillRect(x, 0, 6, bottomY(x) + 6);
-        }
-        ctx.restore();
-      }
-      ctx.restore();
-    }
-
     function drawMoon() {
       const small = W < 640;
       const mx = W - (small ? 62 : 118);
@@ -2786,7 +2746,6 @@ export default function ChristmasEffects() {
       ctx.clearRect(0, 0, W, H);
       drawStars(now);
       drawMilkyWay(now);
-      drawAurora(now);
       drawMoon();
       drawClouds();
       drawMeteors();
