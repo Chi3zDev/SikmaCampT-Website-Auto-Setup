@@ -63,6 +63,10 @@ function pick(arr) {
 //   https://orangefreesounds.com/ho-ho-ho/
 // Diperoleh lewat repo soundboard mayerwin/christmas-soundboard (sumber orisinal & lisensi per file ada di CREDITS.md repo tersebut).
 const sfxAudioFiles = { bells: null, laugh: null };
+// Penanda file suara yang benar-benar gagal dimuat/diputar (error fatal).
+// Kegagalan autoplay (NotAllowedError, belum ada gestur) TIDAK dicatat di
+// sini — file dicoba lagi di lintas berikutnya.
+const sfxFileFailed = { bells: false, laugh: false };
 function getSfxFile(kind) {
   if (typeof window === "undefined" || typeof window.Audio !== "function") return null;
   if (!sfxAudioFiles[kind]) {
@@ -79,16 +83,56 @@ function getSfxFile(kind) {
   return sfxAudioFiles[kind];
 }
 function playSfxFile(kind, volume) {
+  if (sfxFileFailed[kind]) return false;
   const a = getSfxFile(kind);
   if (!a) return false;
   try {
     a.volume = clamp(volume, 0, 1);
     a.currentTime = 0;
     const pr = a.play();
-    if (pr && typeof pr.catch === "function") pr.catch(() => {});
+    if (pr && typeof pr.catch === "function") {
+      pr.catch((e) => {
+        if (!e || e.name !== "NotAllowedError") sfxFileFailed[kind] = true;
+      });
+    }
     return true;
   } catch {
     return false;
+  }
+}
+let sfxUnlocked = false;
+// Dipanggil pada gestur pengguna pertama: muat kedua file suara dan buka
+// kunci pemutarannya (browser tertentu menolak play() di luar handler
+// gestur kecuali elemennya pernah diputar saat gestur — trik play bisu
+// ini membuka kunci itu). Tanpa ini rekaman bisa bisu dan yang terdengar
+// hanya bunyi sintetis cadangannya.
+function unlockSfxFiles() {
+  if (sfxUnlocked) return;
+  sfxUnlocked = true;
+  for (const kind of ["bells", "laugh"]) {
+    const a = getSfxFile(kind);
+    if (!a) continue;
+    try {
+      a.muted = true;
+      const pr = a.play();
+      if (pr && typeof pr.then === "function") {
+        pr.then(() => {
+          try {
+            a.pause();
+            a.currentTime = 0;
+          } catch {
+            // abaikan
+          }
+          a.muted = false;
+        }).catch(() => {
+          a.muted = false;
+        });
+      } else {
+        a.muted = false;
+      }
+    } catch {
+      a.muted = false;
+    }
   }
 }
 function stopSfxFile(kind) {
@@ -183,6 +227,7 @@ export default function ChristmasEffects() {
     let driftX = 0;
     let driftY = 0;
     let lastScrollY = -1;
+    let resizeTimer = 0;
     const mouse = { x: -9999, y: -9999 };
     let nextAutoFirework = performance.now() + 1400;
     let refreshQueued = false;
@@ -1247,7 +1292,7 @@ export default function ChristmasEffects() {
         const pan = santa.dir === 1 ? t * 2 - 1 : 1 - t * 2;
         const loud = 0.35 + 0.65 * Math.sin(t * Math.PI);
         if (santa.bellsFile) {
-          if (!sfxRef.current) {
+          if (!sfxRef.current || sfxFileFailed.bells) {
             stopSfxFile("bells");
             santa.bellsFile = false;
           } else {
@@ -2742,7 +2787,7 @@ export default function ChristmasEffects() {
       // bulan, Milky Way, lampu, dan Santa tetap diam di posisi layar.
       if (window.scrollY !== lastScrollY) {
         lastScrollY = window.scrollY;
-        if (window.innerWidth !== W || window.innerHeight !== H) resize();
+        if (window.innerWidth !== W || window.innerHeight !== H) scheduleResize();
         const rect = canvas.getBoundingClientRect();
         driftX = -rect.left;
         driftY = -rect.top;
@@ -2789,6 +2834,18 @@ export default function ChristmasEffects() {
       ctx.restore();
     }
 
+    // Resize canvas ditunda sebentar (trailing debounce): perubahan ukuran
+    // viewport saat scroll (toolbar mobile tampil/sembunyi) tidak membuat
+    // canvas dibersihkan lalu dibangun ulang berulang-ulang di tengah
+    // gestur scroll — itulah yang membuat langit tampak melompat/bergeser.
+    function scheduleResize() {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = 0;
+        resize();
+      }, 140);
+    }
+
     function resize() {
       const DPR = Math.min(2, window.devicePixelRatio || 1);
       W = window.innerWidth;
@@ -2827,18 +2884,21 @@ export default function ChristmasEffects() {
     const observer = new MutationObserver(queueRefresh);
     observer.observe(document.body, { childList: true, subtree: true });
 
-    window.addEventListener("resize", resize);
+    window.addEventListener("resize", scheduleResize);
     // Browser mobile mengubah viewport visual saat toolbar tampil/sembunyi
     // ketika scroll; samakan ukuran canvas supaya langit (bulan/awan/Santa)
     // tidak tampak bergeser mengikuti scroll.
     if (window.visualViewport && typeof window.visualViewport.addEventListener === "function") {
-      window.visualViewport.addEventListener("resize", resize);
+      window.visualViewport.addEventListener("resize", scheduleResize);
     }
     window.addEventListener("scroll", queueRefresh, { passive: true });
     window.addEventListener("mousemove", onMouseMove, { passive: true });
     document.addEventListener("mouseleave", onMouseLeave);
     window.addEventListener("click", onClick);
-    const unlockAudio = () => ensureAudio();
+    const unlockAudio = () => {
+      ensureAudio();
+      unlockSfxFiles();
+    };
     window.addEventListener("pointerdown", unlockAudio);
     window.addEventListener("keydown", unlockAudio);
     function onCollapseSnowEvent(e) {
@@ -2853,12 +2913,13 @@ export default function ChristmasEffects() {
     }
 
     return () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
       stopSfxFile("bells");
       cancelAnimationFrame(raf);
       observer.disconnect();
-      window.removeEventListener("resize", resize);
+      window.removeEventListener("resize", scheduleResize);
       if (window.visualViewport && typeof window.visualViewport.removeEventListener === "function") {
-        window.visualViewport.removeEventListener("resize", resize);
+        window.visualViewport.removeEventListener("resize", scheduleResize);
       }
       window.removeEventListener("scroll", queueRefresh);
       window.removeEventListener("mousemove", onMouseMove);
