@@ -41,6 +41,14 @@ export async function POST(req) {
     ex: TOKEN_TTL_SECONDS,
   });
 
+  // Status awal untuk panel token di website (status setup live). Bot akan
+  // memperbaruinya lewat POST /api/setup/[token]/status saat setup berjalan.
+  await redis.set(
+    `autosetup:${token}:status`,
+    JSON.stringify({ state: "waiting", createdAt: Date.now(), updatedAt: Date.now() }),
+    { ex: TOKEN_TTL_SECONDS }
+  );
+
   return Response.json({
     token,
     expiresInMinutes: TOKEN_TTL_SECONDS / 60,

@@ -51,6 +51,24 @@ Nama **role**, **kategori**, dan **channel** di panel hasil blueprint bisa dikli
 - **Unduh JSON** mengunduh blueprint (config mentah + metadata) sebagai file `blueprint-autosetup.json`. **Impor JSON** di langkah 03 memuat file tersebut (atau file blueprint sejenis) tanpa generate — tanpa API key. Normalisasi & batas jumlahnya ada di `lib/blueprint.js`.
 - Chip contoh prompt di langkah 03 mengisi deskripsi server dengan satu klik.
 
+## Preset, checklist, autosave & status token live
+
+- **Preset** (`lib/presets.js`): blueprint statis Komunitas/Gaming/Kelas Online/Toko Online — panel "Jalan pintas" di halaman utama memuatnya tanpa AI/API key; setelah itu bisa diedit dan dibuatkan token seperti biasa.
+- **Cascade rename role**: mengganti nama role di mode Edit otomatis memperbarui `permissionOverwrites` yang menunjuk nama lama; menghapus role membersihkan overwrite terkait supaya tidak yatim.
+- **Checklist kesiapan**: tombol "Konfirmasi & buat token" hanya aktif setelah tiga hal dicentang (bot sudah diundang ke server tujuan, pengguna punya Manage Server, hierarki role bot sudah benar).
+- **Autosave**: config/prompt/gaya terakhir tersimpan di localStorage (`autosetup:draft:v1`, tanpa API key) dan ditawarkan untuk dipulihkan lewat banner setelah refresh. API key tetap hanya di storage BYOK (`autosetup:byok:v1`).
+- **Token**: panel token menampilkan countdown live, peringatan <5 menit, tombol "Salin perintah lengkap" (`/autosetup token:…`), dan "Buat token baru" setelah hangus — blueprint tidak perlu digenerate ulang.
+
+### Status setup live (kontrak API untuk bot)
+
+Bot memperbarui status token lewat endpoint berkunci secret yang sama dengan pengambilan config (header `x-bot-secret` = `AUTOSETUP_BOT_SECRET`):
+
+- `GET /api/setup/[token]` (lama): mengambil config sekali pakai; status otomatis berubah `waiting → running`.
+- `POST /api/setup/[token]/status` — body `{ "state": "running" | "done" | "failed", "summary": { "roles": n, "categories": n, "channels": n, "wiped": n }, "error": "..." }`. Field `error` wajib untuk `"failed"`. Status final (`done`/`failed`) tidak bisa ditimpa lagi (409).
+- `GET /api/setup/[token]/status` — dibaca panel token di browser (polling 4 detik): `{ state, summary?, error?, createdAt, startedAt?, updatedAt }`; 404 kalau status sudah kedaluwarsa.
+
+Di sisi bot: panggil `done` setelah build selesai dengan ringkasan dari executor, dan `failed` (dengan pesan error) bila build melempar exception — supaya pengguna melihat hasil akhirnya dari website, bukan hanya dari pesan Discord.
+
 ## Alur
 
 ```
