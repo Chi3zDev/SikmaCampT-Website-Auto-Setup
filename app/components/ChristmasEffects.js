@@ -178,6 +178,11 @@ export default function ChristmasEffects() {
     let sparks = [];
     let chunks = [];
     let cachedDocHeight = 0;
+    // Kompensasi pergeseran posisi canvas di layar (bila browser
+    // menggesernya saat scroll) — lihat blok sinkronisasi di frame().
+    let driftX = 0;
+    let driftY = 0;
+    let lastScrollY = -1;
     const mouse = { x: -9999, y: -9999 };
     let nextAutoFirework = performance.now() + 1400;
     let refreshQueued = false;
@@ -218,30 +223,32 @@ export default function ChristmasEffects() {
     }
 
     function buildSky() {
-      const starCount = clamp(Math.floor((W * H) / 6000), 90, 250);
-      stars = Array.from({ length: starCount }, () => ({
-        x: Math.random() * W,
-        y: Math.random() * H,
-        r: Math.random() < 0.06 ? rand(1.6, 2.2) : rand(0.4, 1.4),
-        ph: rand(0, Math.PI * 2),
-        sp: rand(0.4, 1.6),
+      // Posisi bintang dinormalkan (0..1) & deterministik (seeded): rebuild
+      // saat viewport berubah di tengah scroll tidak membuat langit
+      // melompat ke posisi acak baru. Jumlah dihitung dari lebar saja
+      // (stabil selama scroll vertikal).
+      const starCount = clamp(Math.floor(W / 7), 90, 250);
+      stars = Array.from({ length: starCount }, (_, i) => ({
+        nx: seeded(i * 3.1 + 0.7),
+        ny: seeded(i * 5.3 + 2.9),
+        r:
+          seeded(i * 7.7 + 4) < 0.06
+            ? 1.6 + seeded(i * 9.1) * 0.6
+            : 0.4 + seeded(i * 9.1) * 1.0,
+        ph: seeded(i * 11.3 + 1) * Math.PI * 2,
+        sp: 0.4 + seeded(i * 13.7 + 2) * 1.2,
       }));
-      // Bintang rapat di sepanjang pita Milky Way (sumbu diagonal di milkyAxis)
+      // Bintang rapat di sepanjang pita Milky Way (param tt + offset tegak lurus)
       milkyStars = [];
-      const milkyCount = clamp(Math.round((W * H) / 9000), 90, 260);
+      const milkyCount = clamp(Math.floor(W / 6), 90, 260);
       for (let i = 0; i < milkyCount; i++) {
-        const c = milkyAxis(Math.random());
-        const spread = (Math.random() + Math.random() - 1) * 30;
-        const x = c.x + spread * 0.35;
-        const y = c.y + spread;
-        if (x < -10 || x > W + 10 || y < -10 || y > H + 10) continue;
         milkyStars.push({
-          x,
-          y,
-          r: rand(0.5, 1.5),
-          a: rand(0.3, 0.85),
-          ph: rand(0, Math.PI * 2),
-          sp: rand(0.4, 1.6),
+          tt: seeded(i * 3.9 + 5.5),
+          off: (seeded(i * 6.1 + 0.3) + seeded(i * 8.3 + 1.7) - 1) * 30,
+          r: 0.5 + seeded(i * 9.7 + 3) * 1.0,
+          a: 0.3 + seeded(i * 12.1 + 6) * 0.55,
+          ph: seeded(i * 14.3 + 8) * Math.PI * 2,
+          sp: 0.4 + seeded(i * 15.9 + 4) * 1.2,
         });
       }
       buildLights();
@@ -253,7 +260,7 @@ export default function ChristmasEffects() {
         ctx.globalAlpha = a;
         ctx.fillStyle = "#f2e9d8";
         ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.arc(s.nx * W, s.ny * H, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -288,11 +295,12 @@ export default function ChristmasEffects() {
       ctx.restore();
       // Bintang-bintang kecil rapat di sepanjang pita
       for (const s of milkyStars) {
+        const c = milkyAxis(s.tt);
         const tw = 0.55 + 0.45 * Math.sin(now * 0.001 * s.sp + s.ph);
         ctx.globalAlpha = s.a * tw;
         ctx.fillStyle = "#eef1ff";
         ctx.beginPath();
-        ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+        ctx.arc(c.x + s.off * 0.35, c.y + s.off, s.r, 0, Math.PI * 2);
         ctx.fill();
       }
       ctx.globalAlpha = 1;
@@ -2725,6 +2733,21 @@ export default function ChristmasEffects() {
       const dt = clamp((now - last) / 16.666, 0.1, 3);
       last = now;
 
+      // Kunci langit ke viewport live: di browser mobile ukuran viewport
+      // berubah saat scroll (toolbar tampil/sembunyi) dan event resize
+      // bisa terlewat — bila berubah, samakan ukuran canvas sekarang juga.
+      // Sekalian ukur posisi canvas di layar: bila browser menggeser
+      // canvas fixed mengikuti scroll (rect.top/left != 0, mis. WebView
+      // lama), gambar digeser balik lewat driftX/driftY di bawah supaya
+      // bulan, Milky Way, lampu, dan Santa tetap diam di posisi layar.
+      if (window.scrollY !== lastScrollY) {
+        lastScrollY = window.scrollY;
+        if (window.innerWidth !== W || window.innerHeight !== H) resize();
+        const rect = canvas.getBoundingClientRect();
+        driftX = -rect.left;
+        driftY = -rect.top;
+      }
+
       if (now >= nextAutoFirework) {
         launchFirework();
         nextAutoFirework = now + rand(2600, 6400);
@@ -2744,6 +2767,8 @@ export default function ChristmasEffects() {
       checkTouchCollapses();
 
       ctx.clearRect(0, 0, W, H);
+      ctx.save();
+      if (driftX || driftY) ctx.translate(driftX, driftY);
       drawStars(now);
       drawMilkyWay(now);
       drawMoon();
@@ -2761,6 +2786,7 @@ export default function ChristmasEffects() {
       drawFlakes();
       drawChunks();
       drawWindStreaks();
+      ctx.restore();
     }
 
     function resize() {
