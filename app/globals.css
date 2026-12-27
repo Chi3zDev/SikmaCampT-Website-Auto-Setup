@@ -66,29 +66,6 @@ body {
   will-change: transform;
 }
 
-.fx-toggle {
-  position: fixed;
-  right: 14px;
-  bottom: 14px;
-  z-index: 60;
-  font-family: var(--font-mono), monospace;
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.14em;
-  text-transform: uppercase;
-  padding: 10px 14px;
-  border-radius: 2px;
-  border: 1px solid #55483a;
-  background: var(--panel);
-  color: var(--ink);
-  box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.45);
-  cursor: pointer;
-}
-
-.fx-toggle:hover {
-  background: #2a231a;
-}
-
 .wrap {
   max-width: 640px;
   margin: 0 auto;
@@ -911,7 +888,3 @@ button.perm-row:hover .perm-name {
   }
 }
 
-/* Tombol suara di atas tombol salju */
-.fx-toggle.sfx-toggle {
-  bottom: 62px;
-}
