@@ -1917,22 +1917,22 @@ export default function ChristmasEffects() {
     // panjang dan lebar ke bawah — dengan goresan jarum halus dan salju
     // menempel di sisi atas tiap cabang. Ukuran tiap cabang asimetris
     // deterministik (seeded) supaya pohon tidak tampak seperti segitiga.
-    function drawPine(x, groundY, h, color, phase, now, snowy) {
-      ctx.save();
-      ctx.translate(x, groundY);
-      ctx.rotate(Math.sin(now * 0.001 + phase) * 0.01 * (0.5 + wind.value));
-      ctx.lineCap = "round";
-      ctx.lineJoin = "round";
+    function drawPine(x, groundY, h, color, phase, now, snowy, c = ctx) {
+      c.save();
+      c.translate(x, groundY);
+      c.rotate(Math.sin(now * 0.001 + phase) * 0.01 * (0.5 + wind.value));
+      c.lineCap = "round";
+      c.lineJoin = "round";
 
       // Batang meruncing ke atas (sebagian besar tertutup cabang bawah)
-      ctx.fillStyle = "#33261a";
-      ctx.beginPath();
-      ctx.moveTo(-h * 0.035, 2);
-      ctx.lineTo(-h * 0.012, -h * 0.5);
-      ctx.lineTo(h * 0.012, -h * 0.5);
-      ctx.lineTo(h * 0.035, 2);
-      ctx.closePath();
-      ctx.fill();
+      c.fillStyle = "#33261a";
+      c.beginPath();
+      c.moveTo(-h * 0.035, 2);
+      c.lineTo(-h * 0.012, -h * 0.5);
+      c.lineTo(h * 0.012, -h * 0.5);
+      c.lineTo(h * 0.035, 2);
+      c.closePath();
+      c.fill();
 
       const layers = 9;
       const needles = h >= 66;
@@ -1950,44 +1950,44 @@ export default function ChristmasEffects() {
           const midX = side * len * 0.52;
           const midY = y - len * 0.06 + droop * 0.25;
           // Bentuk cabang: tepi atas dari pangkal ke ujung, tepi bawah kembali
-          ctx.beginPath();
-          ctx.moveTo(0, y);
-          ctx.quadraticCurveTo(midX, midY, tipX, tipY);
-          ctx.quadraticCurveTo(side * len * 0.5, tipY + thick * 0.3, 0, y + thick);
-          ctx.closePath();
-          ctx.fillStyle = color;
-          ctx.fill();
+          c.beginPath();
+          c.moveTo(0, y);
+          c.quadraticCurveTo(midX, midY, tipX, tipY);
+          c.quadraticCurveTo(side * len * 0.5, tipY + thick * 0.3, 0, y + thick);
+          c.closePath();
+          c.fillStyle = color;
+          c.fill();
           // Bayangan di sisi bawah cabang
-          ctx.strokeStyle = "rgba(4,18,12,0.35)";
-          ctx.lineWidth = Math.max(1.2, thick * 0.4);
-          ctx.beginPath();
-          ctx.moveTo(side * len * 0.18, y + thick * 0.72);
-          ctx.quadraticCurveTo(
+          c.strokeStyle = "rgba(4,18,12,0.35)";
+          c.lineWidth = Math.max(1.2, thick * 0.4);
+          c.beginPath();
+          c.moveTo(side * len * 0.18, y + thick * 0.72);
+          c.quadraticCurveTo(
             side * len * 0.55,
             tipY + thick * 0.18,
             tipX * 0.92,
             tipY + thick * 0.1
           );
-          ctx.stroke();
+          c.stroke();
           // Kilau permukaan di sisi atas (hanya bila tidak bersalju)
           if (!snowy) {
-            ctx.strokeStyle = "rgba(168,214,188,0.12)";
-            ctx.lineWidth = Math.max(1.4, thick * 0.35);
-            ctx.beginPath();
-            ctx.moveTo(side * len * 0.1, y + 1.2);
-            ctx.quadraticCurveTo(
+            c.strokeStyle = "rgba(168,214,188,0.12)";
+            c.lineWidth = Math.max(1.4, thick * 0.35);
+            c.beginPath();
+            c.moveTo(side * len * 0.1, y + 1.2);
+            c.quadraticCurveTo(
               side * len * 0.5,
               midY + 1.6,
               tipX * 0.8,
               tipY - thick * 0.3
             );
-            ctx.stroke();
+            c.stroke();
           }
           // Goresan jarum halus sepanjang cabang
           if (needles) {
-            ctx.strokeStyle = "rgba(168,214,188,0.20)";
-            ctx.lineWidth = 1.1;
-            ctx.beginPath();
+            c.strokeStyle = "rgba(168,214,188,0.20)";
+            c.lineWidth = 1.1;
+            c.beginPath();
             const n = 7;
             for (let k = 0; k < n; k++) {
               const tt = 0.16 + (k / n) * 0.78;
@@ -1995,41 +1995,81 @@ export default function ChristmasEffects() {
               const px = 2 * mt * tt * midX + tt * tt * tipX;
               const py = mt * mt * y + 2 * mt * tt * midY + tt * tt * tipY;
               const nl = (3.5 + seeded(seedOff + k * 3) * 3) * (0.7 + f * 0.5);
-              ctx.moveTo(px, py);
-              ctx.lineTo(px + side * nl * 0.55, py + nl * 0.85);
+              c.moveTo(px, py);
+              c.lineTo(px + side * nl * 0.55, py + nl * 0.85);
             }
-            ctx.stroke();
+            c.stroke();
           }
           // Salju tebal menempel di sisi atas cabang
           if (snowy) {
-            ctx.strokeStyle = "rgba(247,242,231,0.9)";
-            ctx.lineWidth = Math.max(1.6, thick * 0.45);
-            ctx.beginPath();
-            ctx.moveTo(side * len * 0.06, y + 1);
-            ctx.quadraticCurveTo(
+            c.strokeStyle = "rgba(247,242,231,0.9)";
+            c.lineWidth = Math.max(1.6, thick * 0.45);
+            c.beginPath();
+            c.moveTo(side * len * 0.06, y + 1);
+            c.quadraticCurveTo(
               midX * 0.85,
               midY + 1.5,
               tipX * 0.78,
               tipY - thick * 0.35
             );
-            ctx.stroke();
+            c.stroke();
           }
         }
       }
 
       // Pucuk leader tegak di puncak (+ salju bila bersalju)
-      ctx.strokeStyle = color;
-      ctx.lineWidth = Math.max(2, h * 0.02);
-      ctx.beginPath();
-      ctx.moveTo(0, -h * 0.9);
-      ctx.lineTo(h * 0.015, -h * 1.0);
-      ctx.stroke();
+      c.strokeStyle = color;
+      c.lineWidth = Math.max(2, h * 0.02);
+      c.beginPath();
+      c.moveTo(0, -h * 0.9);
+      c.lineTo(h * 0.015, -h * 1.0);
+      c.stroke();
       if (snowy) {
-        ctx.fillStyle = "rgba(247,242,231,0.95)";
-        ctx.beginPath();
-        ctx.ellipse(0, -h * 0.97, Math.max(2.5, h * 0.045), 2.4, 0, 0, Math.PI * 2);
-        ctx.fill();
+        c.fillStyle = "rgba(247,242,231,0.95)";
+        c.beginPath();
+        c.ellipse(0, -h * 0.97, Math.max(2.5, h * 0.045), 2.4, 0, 0, Math.PI * 2);
+        c.fill();
       }
+      c.restore();
+    }
+
+    // Sprite pinus: tiap pohon digambar SEKALI ke canvas offscreen, lalu
+    // per frame cukup di-blit (drawImage). Sebelumnya belasan pohon di
+    // dasar halaman digambar ulang penuh tiap frame (ratusan goresan per
+    // pohon) — itulah penyebab fps drop saat berada di dasar halaman.
+    const pineSprites = new Map();
+    function pineSprite(h, color, phase, snowy) {
+      const key = color + "|" + (snowy ? 1 : 0) + "|" + h.toFixed(1) + "|" + phase.toFixed(2);
+      const hit = pineSprites.get(key);
+      if (hit) return hit;
+      if (typeof document === "undefined" || typeof document.createElement !== "function") return null;
+      const dpr = Math.min(window.devicePixelRatio || 1, 2);
+      const halfW = Math.ceil(h * 0.72) + 6;
+      const topPad = Math.ceil(h * 1.08) + 5;
+      const botPad = Math.ceil(h * 0.34) + 5;
+      const spr = document.createElement("canvas");
+      spr.width = Math.ceil(halfW * 2 * dpr);
+      spr.height = Math.ceil((topPad + botPad) * dpr);
+      const sctx = spr.getContext("2d");
+      if (!sctx) return null;
+      sctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+      // now dipilih agar sin(now * 0.001 + phase) = 0: goncangan nol di sprite.
+      drawPine(halfW, topPad, h, color, phase, -phase * 1000, snowy, sctx);
+      const entry = { canvas: spr, halfW, topPad, w: halfW * 2, hgt: topPad + botPad };
+      if (pineSprites.size > 160) pineSprites.clear();
+      pineSprites.set(key, entry);
+      return entry;
+    }
+    function drawPineSprite(x, groundY, h, color, phase, now, snowy) {
+      const spr = pineSprite(h, color, phase, snowy);
+      if (!spr) {
+        drawPine(x, groundY, h, color, phase, now, snowy);
+        return;
+      }
+      ctx.save();
+      ctx.translate(x, groundY);
+      ctx.rotate(Math.sin(now * 0.001 + phase) * 0.01 * (0.5 + wind.value));
+      ctx.drawImage(spr.canvas, -spr.halfW, -spr.topPad, spr.w, spr.hgt);
       ctx.restore();
     }
 
@@ -2426,7 +2466,7 @@ export default function ChristmasEffects() {
       for (let i = 0; i < backCount; i++) {
         const x = i * backSpacing + seeded(i * 13) * 26 - 20;
         const h = 44 + seeded(i * 29) * 58;
-        drawPine(x, groundY + 4, h, "#234237", i * 1.31, now, false);
+        drawPineSprite(x, groundY + 4, h, "#234237", i * 1.31, now, false);
       }
 
       // Bukit depan BERSALJU (palet selaras salju di panel: putih -> krem)
@@ -2472,7 +2512,7 @@ export default function ChristmasEffects() {
         const x = i * frontSpacing + seeded(i * 41 + 7) * 40 - 16;
         if (W > 700 && ((x > 40 && x < 190) || (x > W - 190 && x < W - 40))) continue;
         const h = 66 + seeded(i * 53 + 3) * 64;
-        drawPine(x, groundY + 6, h, "#1a3a2a", i * 2.17, now, true);
+        drawPineSprite(x, groundY + 6, h, "#1a3a2a", i * 2.17, now, true);
       }
 
       // Dua pohon natal besar di sudut bawah halaman
@@ -2832,11 +2872,9 @@ export default function ChristmasEffects() {
       mouse.y = -9999;
     }
     function onClick(e) {
-      if (e.target && typeof e.target.closest === "function" && e.target.closest(".fx-toggle")) {
-        return;
-      }
-      if (collapseAt(e.clientX, e.clientY)) return;
-      launchFirework(e.clientX, e.clientY);
+      // Klik pada tumpukan salju tetap meruntuhkannya. Kembang api tidak
+      // lagi dipicu oleh sentuhan/klik layar — hanya muncul otomatis.
+      collapseAt(e.clientX, e.clientY);
     }
 
     resize();
