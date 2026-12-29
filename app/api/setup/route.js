@@ -3,6 +3,20 @@ import { createToken, TOKEN_TTL_SECONDS } from "@/lib/tokenStore";
 import { validateConfig } from "@/lib/prompt";
 import { dedupeStyledName } from "@/lib/textStyle";
 
+// Opsi eksekusi token dari panel "Opsi eksekusi" di website. Semua opsional
+// dengan default aman; nilai di luar whitelist dibuang di sini (server-side).
+// - mode: "apply" (eksekusi betulan) | "preview" (dry-run: bot hanya melapor)
+// - notifyOwnerDm: bot memberi tahu owner server progres setup lewat DM
+// - wipeRoles: "exceptBot" (hapus semua role lama kecuali role bot) | "keep"
+function sanitizeTokenOptions(input) {
+  const o = input && typeof input === "object" ? input : {};
+  return {
+    mode: o.mode === "preview" ? "preview" : "apply",
+    notifyOwnerDm: o.notifyOwnerDm !== false,
+    wipeRoles: o.wipeRoles === "keep" ? "keep" : "exceptBot",
+  };
+}
+
 export async function POST(req) {
   let body;
   try {
@@ -40,7 +54,7 @@ export async function POST(req) {
   try {
     // Config + status awal ("waiting") tersimpan atomik dalam satu baris
     // di Supabase — tidak ada lagi penulisan kedua yang bisa gagal di tengah.
-    await createToken(token, config);
+    await createToken(token, config, sanitizeTokenOptions(body?.options));
   } catch (err) {
     console.error("Gagal menyimpan token ke Supabase:", err);
     return Response.json(

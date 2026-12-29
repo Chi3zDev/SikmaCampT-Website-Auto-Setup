@@ -58,6 +58,8 @@ Nama **role**, **kategori**, dan **channel** di panel hasil blueprint bisa dikli
 - **Checklist kesiapan**: tombol "Konfirmasi & buat token" hanya aktif setelah tiga hal dicentang (bot sudah diundang ke server tujuan, pengguna punya Manage Server, hierarki role bot sudah benar).
 - **Autosave**: config/prompt/gaya terakhir tersimpan di localStorage (`autosetup:draft:v1`, tanpa API key) dan ditawarkan untuk dipulihkan lewat banner setelah refresh. API key tetap hanya di storage BYOK (`autosetup:byok:v1`).
 - **Token**: panel token menampilkan countdown live, peringatan <5 menit, tombol "Salin perintah lengkap" (`/autosetup token:…`), dan "Buat token baru" setelah hangus — blueprint tidak perlu digenerate ulang.
+- **Editor lanjutan**: mode Edit punya editor permission role (preset Administrator/Moderator/Member + centang per permission, dengan tanda ⚠ untuk yang sensitif), hoist/mentionable, topik/slowmode/NSFW channel, matriks overwrite visual per channel **dan per kategori** (klik sel: netral → allow → deny), resep channel sekali klik (Staff only, Pengumuman terkunci, Read-only, Forum Q&A, Slow chat), dan geser urutan role/kategori/channel (seret gagang ⠿ atau tombol ↑ ↓). Sebelum token dibuat ada laporan validasi blueprint (duplikat, referensi overwrite yatim, permission sensitif) dan rencana aksi bot rinci.
+- **Revisi AI & pustaka**: kotak "Revisi dengan AI" di panel hasil mengedit blueprint yang sudah ada lewat instruksi teks (BUKAK key sendiri, sama seperti generate). Pustaka blueprint menyimpan sampai 24 blueprint bernama di localStorage browser untuk dipakai ulang tanpa generate/impor ulang.
 
 ### Status setup live (kontrak API untuk bot)
 
@@ -68,6 +70,22 @@ Bot memperbarui status token lewat endpoint berkunci secret yang sama dengan pen
 - `GET /api/setup/[token]/status` — dibaca panel token di browser (polling 4 detik): `{ state, summary?, error?, createdAt, startedAt?, updatedAt }`; 404 kalau status sudah kedaluwarsa.
 
 Di sisi bot: panggil `done` setelah build selesai dengan ringkasan dari executor, dan `failed` (dengan pesan error) bila build melempar exception — supaya pengguna melihat hasil akhirnya dari website, bukan hanya dari pesan Discord.
+
+### Opsi token, langkah live, stop & DM owner (kontrak bot)
+
+Token sekarang membawa **opsi eksekusi** dari panel "Opsi eksekusi" website. `POST /api/setup` menerima `options` (disanitasi server; nilai liar dibuang):
+
+```json
+{ "mode": "apply" | "preview", "notifyOwnerDm": true, "wipeRoles": "exceptBot" | "keep" }
+```
+
+- `GET /api/setup/[token]` membalas `{ config, options }` (`options` vakum `{}` untuk token lama). Bot membacanya sebelum eksekusi.
+- **`mode: "preview"`** (dry-run): bot **tidak** membuat/menghapus apa pun — hanya mensimulasikan rencana, tetap mengirim `steps` dan menutup dengan `done` (summary = rencana hitungan) supaya panel website menunjukkan hasil simulasinya.
+- **`wipeRoles: "exceptBot"`**: bot menghapus semua role lama **kecuali** `@everyone`, role terkelola/integrasi (termasuk role bot itu sendiri). Laporkan jumlahnya sebagai `summary.rolesWiped` pada status final. Nilai `"keep"`: jangan hapus role mana pun.
+- **`notifyOwnerDm: true`**: bot meng-DM owner server (`guild.ownerId`) kabar progres — mulai, selesai (dengan ringkasan), atau gagal (dengan pesan error). DM gagal (owner menutup DM) bukan kegagalan setup: abaikan saja.
+- **Permission overwrite kategori**: `categories[].permissionOverwrites` kini bagian dari skema config — terapkan ke channel kategori di Discord (overwrite channel yang lebih spesifik tetap menang).
+- **Langkah live**: `POST /api/setup/[token]/status` menerima field opsional `steps: [{ label, state, detail? }]` (state: `pending|running|done|failed|skipped`, maks 200). Kirim daftar lengkap terbaru setiap ada perubahan langkah; website menampilkannya sebagai checklist berjalan di panel token. Field `summary`/`error` tetap seperti sebelumnya.
+- **Stop dari website**: pemilik token menekan "Minta bot berhenti" → `POST /api/setup/[token]/cancel` menandai `cancelRequested: true` pada status. Bot memeriksa flag ini (lewat `GET /api/setup/[token]/status`) **di antara langkah-langkah** dan bila aktif: berhenti rapi lalu kirim status final `failed` dengan error `"Setup dihentikan oleh pengguna."` supaya panel tidak menggantung.
 
 ## Alur
 

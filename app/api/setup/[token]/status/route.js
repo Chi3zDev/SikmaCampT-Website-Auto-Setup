@@ -18,6 +18,28 @@ const TERMINAL_STATES = new Set(["done", "failed"]);
 const ALLOWED_STATES = new Set(["running", "done", "failed"]);
 const STORE_ERROR = "Penyimpanan token sedang bermasalah di server. Coba lagi sebentar lagi.";
 
+// Langkah-langkah setup per item dari bot (status live yang rinci).
+// Setiap kiriman menggantikan daftar sebelumnya secara utuh — bot selalu
+// mengirim daftar lengkap terbaru, bukan potongan.
+const STEP_STATES = new Set(["pending", "running", "done", "failed", "skipped"]);
+
+function cleanSteps(v) {
+  if (!Array.isArray(v)) return undefined;
+  const out = [];
+  for (const s of v.slice(0, 200)) {
+    if (!s || typeof s !== "object") continue;
+    const label = typeof s.label === "string" ? s.label.trim().slice(0, 120) : "";
+    if (!label) continue;
+    const detail = typeof s.detail === "string" ? s.detail.trim().slice(0, 200) : "";
+    out.push({
+      label,
+      state: STEP_STATES.has(s.state) ? s.state : "pending",
+      ...(detail ? { detail } : {}),
+    });
+  }
+  return out.length ? out : undefined;
+}
+
 function cleanCount(v) {
   return Number.isFinite(v) ? Math.max(0, Math.floor(v)) : undefined;
 }
@@ -108,10 +130,13 @@ export async function POST(req, { params }) {
       }
     : undefined;
 
+  const steps = cleanSteps(body?.steps);
+
   const now = Date.now();
   const next = {
     ...(existing || {}),
     state,
+    ...(steps ? { steps } : {}),
     updatedAt: now,
     ...(state === "running" ? { startedAt: existing?.startedAt || now } : {}),
     ...(summary ? { summary } : {}),

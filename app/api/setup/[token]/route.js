@@ -16,10 +16,10 @@ export async function GET(req, { params }) {
     return Response.json({ error: "Token tidak valid" }, { status: 400 });
   }
 
-  let config;
+  let claimed;
   try {
     // One-time use + transisi status "running" ditangani claimTokenConfig.
-    config = await claimTokenConfig(token);
+    claimed = await claimTokenConfig(token);
   } catch (err) {
     console.error("Gagal membaca token dari Supabase:", err);
     return Response.json(
@@ -28,9 +28,9 @@ export async function GET(req, { params }) {
     );
   }
 
-  if (!config) {
+  if (!claimed) {
     return Response.json({ error: "Token tidak ditemukan atau sudah kedaluwarsa" }, { status: 404 });
   }
 
-  return Response.json({ config });
+  return Response.json({ config: claimed.config, options: claimed.options || {} });
 }
