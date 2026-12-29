@@ -18,7 +18,7 @@ import {
   findBlueprintNameErrors,
   buildValidationReport,
 } from "@/lib/blueprint";
-import ChristmasEffects from "@/app/components/ChristmasEffects";
+import NewYearEffects from "@/app/components/NewYearEffects";
 import { BLUEPRINT_PRESETS } from "@/lib/presets";
 
 const CUSTOM_MODEL = "__custom__";
@@ -516,8 +516,6 @@ export default function Home() {
   }
 
   function toggleApi() {
-    // Salju yang menumpuk di kepala bagian API key ikut runtuh dan jatuh ke bawah.
-    window.dispatchEvent(new CustomEvent("autosetup:collapse-snow", { detail: { snowId: "api" } }));
     setApiOpen((v) => !v);
   }
 
@@ -1176,11 +1174,11 @@ export default function Home() {
 
   return (
     <>
-      <ChristmasEffects />
+      <NewYearEffects />
       <main className="wrap">
         <div className="head-row">
           <div className="eyebrow">AutosetupDiscord - S1kmaCampT</div>
-          <div className="stamp">Merry Christmas</div>
+          <div className="stamp">Happy New Year 2027</div>
         </div>
         <h1>Ceritakan servermu. Bot kami yang membangunnya.</h1>
         <p className="sub">

@@ -1,7 +1,7 @@
 /* ------------------------------------------------------------------
    Autosetup — tema "bengkel formulir cetak"
    Hangat, datar, tanpa gradasi neon / glow / glassmorphism.
-   Warna: charcoal hangat, kertas krem, merah Natal solid, amber.
+   Warna: charcoal hangat, kertas krem, merah tahun baru solid, amber.
    Tipografi: Plus Jakarta Sans (teks & judul) + IBM Plex Mono (label).
 ------------------------------------------------------------------- */
 
@@ -53,14 +53,14 @@ body {
   color: #fff6e8;
 }
 
-/* Canvas efek Natal — selalu tembus klik */
-.christmas-canvas {
+/* Canvas efek Tahun Baru — selalu tembus klik */
+.newyear-canvas {
   position: fixed;
   inset: 0;
   z-index: 50;
   pointer-events: none;
   /* Promosikan ke layer compositing sendiri: tanpa ini browser mobile
-     kerap menggeser elemen fixed mengikuti scroll (bulan/awan/Santa
+     kerap menggeser elemen fixed mengikuti scroll (bulan/awan/banner 2027
      tampak ikut terscroll padahal seharusnya diam di posisi layar). */
   transform: translateZ(0);
   will-change: transform;
