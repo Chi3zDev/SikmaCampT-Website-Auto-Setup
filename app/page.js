@@ -25,6 +25,8 @@ const CUSTOM_MODEL = "__custom__";
 const BYOK_STORAGE_KEY = "autosetup:byok:v1";
 const DRAFT_STORAGE_KEY = "autosetup:draft:v1";
 const LIBRARY_STORAGE_KEY = "autosetup:library:v1";
+const BOT_INVITE_URL =
+  "https://discord.com/oauth2/authorize?client_id=1526562930286530683&permissions=8&scope=bot%20applications.commands";
 
 const CHANNEL_TYPE_LABEL = {
   text: "#",
@@ -1177,8 +1179,19 @@ export default function Home() {
       <NewYearEffects />
       <main className="wrap">
         <div className="head-row">
-          <div className="eyebrow">AutosetupDiscord - S1kmaCampT</div>
-          <div className="stamp">Happy New Year 2027</div>
+          <div className="eyebrow site-name">S1kmaCampT Auto Setup</div>
+          <div className="head-actions">
+            <div className="stamp">Happy New Year 2027</div>
+            <a
+              className="btn-link primary invite-btn"
+              href={BOT_INVITE_URL}
+              target="_blank"
+              rel="noreferrer"
+              aria-label="Invite bot S1kmaCampT Auto Setup ke server Discord kamu"
+            >
+              Invite Bot
+            </a>
+          </div>
         </div>
         <h1>Ceritakan servermu. Bot kami yang membangunnya.</h1>
         <p className="sub">

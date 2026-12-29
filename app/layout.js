@@ -16,8 +16,17 @@ const mono = IBM_Plex_Mono({
 });
 
 export const metadata = {
-  title: "Autosetup — Bengkel blueprint server Discord",
-  description: "Ceritakan server Discord kamu, dapat rancangan (blueprint) dari AI, lalu bot yang membangunnya.",
+  applicationName: "S1kmaCampT Auto Setup",
+  title: "S1kmaCampT Auto Setup — Bengkel blueprint server Discord",
+  description:
+    "S1kmaCampT Auto Setup: ceritakan server Discord kamu, dapat rancangan (blueprint) dari AI, lalu bot yang membangunnya.",
+  openGraph: {
+    title: "S1kmaCampT Auto Setup — Bengkel blueprint server Discord",
+    description:
+      "S1kmaCampT Auto Setup: ceritakan server Discord kamu, dapat rancangan (blueprint) dari AI, lalu bot yang membangunnya.",
+    siteName: "S1kmaCampT Auto Setup",
+    type: "website",
+  },
 };
 
 export const viewport = {
