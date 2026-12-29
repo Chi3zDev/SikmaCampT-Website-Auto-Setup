@@ -92,6 +92,20 @@ body {
   color: var(--muted);
 }
 
+.site-name {
+  font-size: 13px;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  color: var(--ink);
+}
+
+.head-actions {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 10px;
+}
+
 .stamp {
   font-family: var(--font-mono), monospace;
   font-size: 11px;
@@ -351,6 +365,44 @@ button.ghost:active:not(:disabled) {
 button.small {
   font-size: 13px;
   padding: 10px 14px;
+}
+
+/* Anchor yang digayakan seperti tombol (untuk link eksternal, mis. Invite Bot) */
+a.btn-link {
+  font-family: var(--font-sans), "Plus Jakarta Sans", sans-serif;
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  border-radius: 2px;
+  padding: 12px 20px;
+  border: 1.5px solid transparent;
+  text-decoration: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  transition: transform 0.1s ease, box-shadow 0.1s ease, background 0.12s ease;
+}
+
+a.btn-link.primary {
+  background: var(--red);
+  border-color: var(--red-dark);
+  color: #fff6e8;
+  box-shadow: 4px 4px 0 #000;
+}
+
+a.btn-link.primary:hover {
+  background: #e84a38;
+  transform: translate(1px, 1px);
+  box-shadow: 3px 3px 0 #000;
+}
+
+a.btn-link.primary:active {
+  transform: translate(4px, 4px);
+  box-shadow: 0 0 0 #000;
+}
+
+.invite-btn {
+  white-space: nowrap;
 }
 
 button:disabled {
