@@ -127,6 +127,7 @@ export async function POST(req, { params }) {
         categories: cleanCount(rawSummary.categories),
         channels: cleanCount(rawSummary.channels),
         wiped: cleanCount(rawSummary.wiped),
+        rolesWiped: cleanCount(rawSummary.rolesWiped),
       }
     : undefined;
 
