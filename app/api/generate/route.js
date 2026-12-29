@@ -1,4 +1,4 @@
-import { buildSystemPrompt, validateConfig, sanitizeConfig } from "@/lib/prompt";
+import { buildSystemPrompt, buildRevisionSystemPrompt, validateConfig, sanitizeConfig } from "@/lib/prompt";
 import {
   getAIProvider,
   resolveModel,
@@ -44,6 +44,23 @@ export async function POST(req) {
     return Response.json({ error: "Deskripsi terlalu panjang (maks 2000 karakter)" }, { status: 400 });
   }
 
+  // Revisi blueprint yang sudah ada (mode lanjutan setelah generate):
+  // klien mengirim baseConfig = blueprint saat ini + prompt = instruksi ubahnya.
+  const baseConfig =
+    body?.baseConfig && typeof body.baseConfig === "object" ? body.baseConfig : null;
+  if (baseConfig) {
+    const baseError = validateConfig(baseConfig);
+    if (baseError) {
+      return Response.json(
+        { error: `Blueprint saat ini tidak valid untuk direvisi: ${baseError}` },
+        { status: 400 }
+      );
+    }
+    if (JSON.stringify(baseConfig).length > 60000) {
+      return Response.json({ error: "Blueprint saat ini terlalu besar untuk direvisi" }, { status: 400 });
+    }
+  }
+
   const provider = getAIProvider(body?.provider);
 
   let apiKey;
@@ -78,7 +95,9 @@ export async function POST(req) {
       model,
       apiKey,
       baseUrl,
-      systemPrompt: buildSystemPrompt(mode),
+      systemPrompt: baseConfig
+        ? buildRevisionSystemPrompt(mode, baseConfig)
+        : buildSystemPrompt(mode),
       userPrompt: prompt,
     });
 
