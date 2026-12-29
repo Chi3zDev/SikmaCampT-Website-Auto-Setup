@@ -2,7 +2,7 @@
 
 Website AI generator buat bagian pertama dari project autosetup bot: user deskripsiin server Discord yang diinginkan, AI generate rancangan (roles + categories + channels) dalam JSON, user konfirmasi, lalu website ngasih **token** sekali-pakai. Token itu nanti dipakai bot Discord lewat command `/autosetup <token>`.
 
-> **Edisi Tahun Baru 2027:** langit malam berbintang + bulan, lampu tali pesta yang bergoyang, banner "SELAMAT TAHUN BARU 2027" bercahaya dengan **hitung mundur langsung** ke 1 Januari 2027, kembang api 6 jenis yang muncul otomatis dari balik skyline kota (dengan bunyi letusan masing-masing, semua disintesis WebAudio tanpa file suara), skyline kota berlampu jendela + suar atap berkedip + bunting pesta di dasar layar, confetti turun yang menyingkir dari kursor, balon pesta yang naik, angin, awan, dan meteor. Semua digambar satu canvas `pointer-events: none` (`app/components/NewYearEffects.js`), jadi tidak pernah menghalangi klik tombol. (Efek Natal lama — Santa, salju menumpuk, manusia salju, kado, pohon Natal, dan file suara lonceng/tawa — sudah dihapus.)
+> **Edisi Tahun Baru 2027:** hanya kembang api 6 jenis (peony, chrysanthemum, willow, crackle, ring, palm) yang muncul otomatis, lengkap dengan bunyi letusan masing-masing yang disintesis WebAudio tanpa file suara. Tidak ada elemen dekoratif lain di layar (tanpa bulan/bintang, banner, skyline, confetti, atau balon) supaya tampilannya bersih. Kembang api digambar di satu canvas `pointer-events: none` (`app/components/NewYearEffects.js`), jadi tidak pernah menghalangi klik tombol.
 
 
 ## API key milik pengguna (wajib) — tidak ada key server

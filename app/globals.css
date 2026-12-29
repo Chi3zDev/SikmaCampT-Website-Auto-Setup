@@ -60,8 +60,8 @@ body {
   z-index: 50;
   pointer-events: none;
   /* Promosikan ke layer compositing sendiri: tanpa ini browser mobile
-     kerap menggeser elemen fixed mengikuti scroll (bulan/awan/banner 2027
-     tampak ikut terscroll padahal seharusnya diam di posisi layar). */
+     kerap menggeser elemen fixed mengikuti scroll (kembang api tampak
+     ikut terscroll padahal seharusnya diam di posisi layar). */
   transform: translateZ(0);
   will-change: transform;
 }
